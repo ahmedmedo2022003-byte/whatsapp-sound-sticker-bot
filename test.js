@@ -394,10 +394,18 @@ test('ملف التوقيع موجود وأبعاده صح', async () => {
     assert.ok(w > h, 'عريض (نص + إيموجي)')
 })
 
-test('سرعة: compression_level=1 افتراضيًا', async () => {
+test('ضغط: compression_level=2 افتراضيًا (يوفّر 12% بنفس الوقت)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 1"), 'المستوى 1 = أسرع 3x')
+    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 2"),
+        'المستوى 2 = نفس سرعة 1 بس ملف أصغر — يسمح بمقاس أكبر')
+
+    /* قِسنا 10s @30fps 304px:
+     *   cl=0 → 507KB 1796ms
+     *   cl=1 → 415KB 1748ms
+     *   cl=2 → 371KB 1841ms   ← نفس الوقت تقريبًا، أصغر 44KB
+     * الـ12% دي هي اللي بتسمح بمقاس 320px بدل 304px.
+     */
 })
 
 /* ---------- 🆕 الأمر make ---------- */
@@ -1336,10 +1344,18 @@ test('ملف التوقيع موجود وأبعاده صح', async () => {
     assert.ok(w > h, 'عريض (نص + إيموجي)')
 })
 
-test('سرعة: compression_level=1 افتراضيًا', async () => {
+test('ضغط: compression_level=2 افتراضيًا (يوفّر 12% بنفس الوقت)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 1"), 'المستوى 1 = أسرع 3x')
+    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 2"),
+        'المستوى 2 = نفس سرعة 1 بس ملف أصغر — يسمح بمقاس أكبر')
+
+    /* قِسنا 10s @30fps 304px:
+     *   cl=0 → 507KB 1796ms
+     *   cl=1 → 415KB 1748ms
+     *   cl=2 → 371KB 1841ms   ← نفس الوقت تقريبًا، أصغر 44KB
+     * الـ12% دي هي اللي بتسمح بمقاس 320px بدل 304px.
+     */
 })
 
 /* ---------- 🆕 الأمر make ---------- */
@@ -1734,7 +1750,7 @@ test('🎬 fps بيتحسب عند الديكود مش في الـfilter', async
  * «بطء في حركة الستيكر» = fps واطي. كان 4-5fps في الإعداد القديم،
  * والحركة كانت بتتقاطع. الحد الأدنى المقبول 10fps.
  * ══════════════════════════════════════════════════════════════════ */
-test('🎞️ أول إعداد في كل سلّم بـfps ≥ 10 (حركة سلسة)', async () => {
+test('🎞️ أول إعداد في كل سلّم بـfps = 30 (الفيرمات الأصلية)', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
     const block = src.slice(src.indexOf('const presets = TARGET'), src.indexOf('compression_level لـOpus'))
@@ -1747,7 +1763,8 @@ test('🎞️ أول إعداد في كل سلّم بـfps ≥ 10 (حركة سل
     for (const st of starts) {
         const m = st.match(/\{\s*fps:\s*(\d+)/)
         assert.ok(m, 'إعداد موجود')
-        assert.ok(Number(m[1]) >= 10, `أول إعداد لازم ≥10fps، لقينا ${m[1]}`)
+        assert.strictEqual(Number(m[1]), 30,
+            `أول إعداد لازم 30fps (زي الفيديو الأصلي)، لقينا ${m[1]}`)
     }
 })
 
