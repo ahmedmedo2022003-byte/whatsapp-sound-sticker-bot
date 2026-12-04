@@ -240,7 +240,59 @@ console.log('\n═════════════════════�
 console.log(`  الجزء 3: ✅ ${p3} نجح   ❌ ${f3} فشل`)
 console.log('══════════════════════════════════════════════════')
 
-const totalPass = pass + p2 + p3
-const totalFail = fail + f2 + f3
+/* ------------------------------------------------------------------ */
+/*  الجزء 4: حد الحجم الآمن (420KB)                                    */
+/* ------------------------------------------------------------------ */
+console.log('\n══════════════════════════════════════════════════')
+console.log('  📉 الجزء 4: هامش الأمان لحجم الستيكر')
+console.log('══════════════════════════════════════════════════\n')
+
+let p4 = 0, f4 = 0
+const t4 = (n, ok, extra = '') => { ok ? (p4++, console.log(`  ✅ ${n} ${extra}`)) : (f4++, console.log(`  ❌ ${n} ${extra}`)) }
+
+// فيديو تفاصيله كتير جدًا (زي فيديو موبايل حقيقي)
+{
+    const w = await fs.mkdtemp('/tmp/heavy-')
+    const src = w + '/heavy.mp4'
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y',
+        '-f','lavfi','-i','mandelbrot=size=720x1280:rate=30:end_scale=0.001',
+        '-f','lavfi','-i','sine=frequency=440:duration=10',
+        '-t','10','-c:v','libx264','-pix_fmt','yuv420p','-crf','10','-c:a','aac','-shortest', src])
+
+    // السلّم الجديد — نستهدف 420KB
+    const SAFE = Math.floor(500*1024*0.84)
+    const presets = [
+        {fps:12,quality:60,size:512},{fps:12,quality:50,size:512},{fps:10,quality:45,size:512},
+        {fps:10,quality:40,size:480},{fps:8,quality:38,size:480},{fps:8,quality:32,size:448},
+        {fps:6,quality:30,size:448},{fps:6,quality:25,size:400},{fps:5,quality:22,size:400},
+        {fps:5,quality:18,size:384},{fps:4,quality:16,size:320},{fps:3,quality:14,size:320}
+    ]
+    let finalSize = 0, usedP = null
+    const T = 10
+    for (const p of presets) {
+        const frames = Math.max(1, Math.round(T*p.fps))
+        await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-t',T.toFixed(3),'-an',
+            '-vf',['setpts=PTS-STARTPTS',`fps=fps=${p.fps}:round=down`,
+                `scale=${p.size}:${p.size}:force_original_aspect_ratio=decrease`,
+                `pad=${p.size}:${p.size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,'setsar=1',
+                `tpad=stop_mode=clone:stop_duration=${T.toFixed(3)}`].join(','),
+            '-frames:v',String(frames),'-c:v','libwebp','-lossless','0','-q:v',String(p.quality),
+            '-compression_level','6','-loop','0','-fps_mode','cfr', w+'/s.webp'])
+        finalSize = (await fs.stat(w+'/s.webp')).size
+        usedP = p
+        if (finalSize <= SAFE) break
+    }
+    t4('فيديو تقيل جدًا: الستيكر تحت 420KB', finalSize <= SAFE,
+        `(${(finalSize/1024).toFixed(1)}KB @ ${usedP?.fps}fps ${usedP?.size}px)`)
+    t4('فيديو تقيل جدًا: الستيكر تحت الحد الأقصى 500KB', finalSize <= 500*1024,
+        `(${(finalSize/1024).toFixed(1)}KB)`)
+}
+
+console.log('\n══════════════════════════════════════════════════')
+console.log(`  الجزء 4: ✅ ${p4} نجح   ❌ ${f4} فشل`)
+console.log('══════════════════════════════════════════════════')
+
+const totalPass = pass + p2 + p3 + p4
+const totalFail = fail + f2 + f3 + f4
 console.log(`\n  🏁 الإجمالي: ✅ ${totalPass} نجح   ❌ ${totalFail} فشل\n`)
 process.exit(totalFail > 0 ? 1 : 0)
