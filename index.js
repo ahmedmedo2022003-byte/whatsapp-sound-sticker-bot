@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.6.0
+ *  WhatsApp Sound Sticker Bot  v2.7.0
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -345,6 +345,63 @@ const HEALTH_PORT = Number(process.env.HEALTH_PORT || process.env.PORT) || 0
 let healthServer = null
 let isConnected = false
 
+/* ══════════════════════════════════════════════════════════════════
+ * 🔄 Keep-Alive — بيحمي السيرفر من السحب
+ *
+ * بعض المنصات المجانية (Oracle Cloud بالذات) بتسحب السيرفر لو شافته
+ * "فاضي" 7 أيام: CPU أقل من 20% + شبكة أقل من 20% + رام أقل من 20%.
+ * بوت واتساب ممكن يقعد ساعات مفيش رسايل — فيبان فاضي.
+ *
+ * الحل: ping على نفسنا كل KEEP_ALIVE_SEC ثانية + شغل حقيقي بسيط.
+ * ده بيرفع الشبكة والـCPU فوق العتبة وبيمنع السحب.
+ *
+ * الاستخدام:  KEEP_ALIVE_SEC=300
+ * ══════════════════════════════════════════════════════════════════ */
+const KEEP_ALIVE_SEC = Number(process.env.KEEP_ALIVE_SEC) || 0
+let keepAliveTimer = null
+
+function startKeepAlive() {
+    if (!KEEP_ALIVE_SEC || keepAliveTimer) return
+    const every = Math.max(60, KEEP_ALIVE_SEC) * 1000
+
+    keepAliveTimer = setInterval(() => {
+        const t0 = Date.now()
+        // ping داخلي — بيرفع الشبكة والـCPU فوق عتبة السحب
+        const req = http.request({
+            host: '127.0.0.1',
+            port: HEALTH_PORT,
+            path: '/health',
+            method: 'GET',
+            timeout: 10_000
+        }, (res) => { res.resume() })
+        req.on('error', () => { })
+        req.on('timeout', () => req.destroy())
+        req.end()
+
+        // لو SELF_PING_URL محدد، بينج عليه كمان (بيخلي المنصة تشوف
+        // ترافيك خارجي حقيقي — أقوى في منع السحب)
+        const ext = process.env.SELF_PING_URL
+        if (ext) {
+            const u = new URL(ext)
+            const r2 = http.request({
+                host: u.hostname,
+                port: u.port || (u.protocol === 'https:' ? 443 : 80),
+                path: u.pathname + u.search,
+                method: 'GET',
+                timeout: 10_000
+            }, (res) => { res.resume() })
+            r2.on('error', () => { })
+            r2.on('timeout', () => r2.destroy())
+            r2.end()
+        }
+
+        console.log(`[keepalive] 🔄 ping ${Date.now() - t0}ms`)
+    }, every)
+
+    keepAliveTimer.unref?.()
+    console.log(`[keepalive] 🔄 كل ${KEEP_ALIVE_SEC}s${process.env.SELF_PING_URL ? ' + خارجي' : ''}`)
+}
+
 function startHealthServer() {
     if (healthServer) return healthServer
     healthServer = http.createServer((req, res) => {
@@ -352,7 +409,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.6.0',
+                version: '2.7.0',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -372,6 +429,7 @@ function startHealthServer() {
     })
     healthServer.listen(HEALTH_PORT, '0.0.0.0', () => {
         console.log(`[health] ❤️  http://0.0.0.0:${HEALTH_PORT}/health`)
+        startKeepAlive()
     })
     healthServer.on('error', (e) => {
         console.warn(`[health] مش قادر يفتح البورت ${HEALTH_PORT}: ${e?.message}`)
@@ -385,7 +443,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.6.0
+  🎬 WhatsApp Sound Sticker Bot  v2.7.0
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
