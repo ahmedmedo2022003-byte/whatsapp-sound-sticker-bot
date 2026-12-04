@@ -371,17 +371,27 @@ test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات',
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
     assert.strictEqual(st.stickerName, 'by ahmed')
-    assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
+    assert.strictEqual(st.signature, true, 'التوقيع مفتوح')
 })
 
-test('🔴 مفيش رسم على الصورة افتراضيًا (مفيش ووترمارك)', async () => {
+test('✍️ التوقيع 😎 by ahmed 🔥 مرسوم على الصورة', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    // لازم الـcorner يكون مربوط بـBURN_WATERMARK
-    assert.ok(src.includes('BURN_WATERMARK ? getCornerPng'), 'الرسم مقفول افتراضيًا')
-    // وميتضافش accessibilityLabel غير لما يكون فيه اسم
-    assert.ok(src.includes('if (STICKER_NAME)'), 'الاسم optional')
-    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم بيتضاف للرسالة')
+    assert.ok(src.includes('getSignaturePng'), 'بيحمّل صورة التوقيع')
+    assert.ok(src.includes('SIGNATURE_ENABLED'), 'متغير تشغيل/إيقاف')
+    assert.ok(src.includes('watermark2.png'), 'الصورة الجديدة')
+    // لازم accessibilityLabel كمان (مش بديل، إضافة)
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم في metadata كمان')
+})
+
+test('ملف التوقيع موجود وأبعاده صح', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/watermark2.png')
+    assert.ok(buf.length > 5000, 'الملف مش فاضي')
+    assert.strictEqual(buf.subarray(1,4).toString(), 'PNG', 'PNG صحيح')
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
+    assert.ok(h >= 40 && h <= 50, `الارتفاع ${h}px مناسب لكانفس 512`)
+    assert.ok(w > h, 'عريض (نص + إيموجي)')
 })
 
 test('سرعة: compression_level=1 افتراضيًا', async () => {
@@ -1303,17 +1313,27 @@ test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات',
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
     assert.strictEqual(st.stickerName, 'by ahmed')
-    assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
+    assert.strictEqual(st.signature, true, 'التوقيع مفتوح')
 })
 
-test('🔴 مفيش رسم على الصورة افتراضيًا (مفيش ووترمارك)', async () => {
+test('✍️ التوقيع 😎 by ahmed 🔥 مرسوم على الصورة', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    // لازم الـcorner يكون مربوط بـBURN_WATERMARK
-    assert.ok(src.includes('BURN_WATERMARK ? getCornerPng'), 'الرسم مقفول افتراضيًا')
-    // وميتضافش accessibilityLabel غير لما يكون فيه اسم
-    assert.ok(src.includes('if (STICKER_NAME)'), 'الاسم optional')
-    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم بيتضاف للرسالة')
+    assert.ok(src.includes('getSignaturePng'), 'بيحمّل صورة التوقيع')
+    assert.ok(src.includes('SIGNATURE_ENABLED'), 'متغير تشغيل/إيقاف')
+    assert.ok(src.includes('watermark2.png'), 'الصورة الجديدة')
+    // لازم accessibilityLabel كمان (مش بديل، إضافة)
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم في metadata كمان')
+})
+
+test('ملف التوقيع موجود وأبعاده صح', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/watermark2.png')
+    assert.ok(buf.length > 5000, 'الملف مش فاضي')
+    assert.strictEqual(buf.subarray(1,4).toString(), 'PNG', 'PNG صحيح')
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
+    assert.ok(h >= 40 && h <= 50, `الارتفاع ${h}px مناسب لكانفس 512`)
+    assert.ok(w > h, 'عريض (نص + إيموجي)')
 })
 
 test('سرعة: compression_level=1 افتراضيًا', async () => {
