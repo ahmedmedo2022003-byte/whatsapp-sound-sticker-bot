@@ -51,6 +51,15 @@ cleanup() {
 }
 trap cleanup INT TERM
 
+# ── ⚠️ المنصات اللي بتعمل restart بنفسها ──
+# Bot-Hosting · Render · Railway · Fly · Koyeb بيعيدوا تشغيل البوت
+# تلقائيًا لو وقع. لو شغّلنا run-forever فوقيهم، هيبقى فيه طبقتين
+# إعادة تشغيل وهنستهلك الموارد على الفاضي.
+if [ "${SERVER_PORT:-}" != "" ] || [ "${RENDER:-}" != "" ] || [ "${RAILWAY_ENVIRONMENT:-}" != "" ] || [ "${FLY_APP_NAME:-}" != "" ]; then
+    echo "[forever] ☁️  المنصة بتعمل restart تلقائي — تشغيل مباشر"
+    exec node index.js
+fi
+
 # ── Termux: منع النوم ──
 if command -v termux-wake-lock > /dev/null 2>&1; then
     termux-wake-lock 2>/dev/null || true

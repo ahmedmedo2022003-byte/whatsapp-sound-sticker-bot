@@ -1,0 +1,10 @@
+node_modules
+.git
+session
+uploads
+*.zip
+*.mjs
+bot.log*
+.bot.lock
+.forever.pid
+.env

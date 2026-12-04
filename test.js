@@ -1872,3 +1872,30 @@ test('♾️ test-cloudshell بيستخدم run-forever', async () => {
     assert.ok(src.includes('exec ./run-forever.sh'),
         'لازم يستخدم التشغيل المستمر بدل node مباشرة')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * ☁️ دعم منصات الاستضافة
+ *
+ * Bot-Hosting.net (الحل 24/7 بلا كارت) بيدّي البورت في SERVER_PORT
+ * مش PORT ولا HEALTH_PORT. لو البوت مقراهوش، سيرفر الصحة هيفشل.
+ *
+ * كمان run-forever مش لازم يشتغل فوق منصة بتعمل restart بنفسها —
+ * وإلا يبقى فيه طبقتين إعادة تشغيل بتاكل موارد على الفاضي.
+ * ══════════════════════════════════════════════════════════════════ */
+test('☁️ البوت بيقرأ SERVER_PORT (Bot-Hosting)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./index.js', 'utf8')
+    assert.ok(src.includes('process.env.SERVER_PORT'), 'لازم يقرأ SERVER_PORT')
+    // لازم SERVER_PORT يبقى قبل PORT في سلسلة الـfallback
+    const iServer = src.indexOf('process.env.SERVER_PORT')
+    const iPort = src.indexOf('process.env.PORT', src.indexOf('const HEALTH_PORT'))
+    assert.ok(iServer < iPort, 'SERVER_PORT لازم يتجرب قبل PORT')
+})
+
+test('☁️ run-forever مبيتقاطعش مع منصة بتعمل restart', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./run-forever.sh', 'utf8')
+    assert.ok(src.includes('${SERVER_PORT:-}'), 'لازم يكتشف Bot-Hosting')
+    assert.ok(src.includes('exec node index.js'), 'على المنصة يشغّل مباشرة')
+})
