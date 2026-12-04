@@ -22,3 +22,7 @@ npm-debug.log*
 Thumbs.db
 seen-users.json
 pairing-code.txt
+
+# ملفات اختبار مؤقتة
+/*.mjs
+ttg*.mjs
