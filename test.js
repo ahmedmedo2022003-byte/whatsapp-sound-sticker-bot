@@ -1974,3 +1974,30 @@ test('📄 .env.example بيطابق الافتراضيات الفعلية', asy
     assert.ok(/^SIGNATURE=false$/m.test(env))
     assert.ok(/^STICKER_PACK_ENABLED=false$/m.test(env))
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🛡️ HEALTH_PORT مكتوب بالغلط
+ *
+ * نسخة قديمة من دليل Bot-Hosting كانت بتقول «حط
+ * HEALTH_PORT=SERVER_PORT». الكود بيعمل Number(process.env.HEALTH_PORT)
+ * فالقيمة دي بترجّع NaN وسيرفر الصحة بيسكت من غير أي رسالة.
+ *
+ * دلوقتي: بنكتشف الحالة، نطبع سبب واضح، ونستخدم قيمة SERVER_PORT
+ * الحقيقية. الفشل الصامت ممنوع.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🛡️ HEALTH_PORT نص مش رقم بيتحل أو بيصرّح', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./index.js', 'utf8')
+    assert.ok(src.includes('function resolveHealthPort'), 'لازم دالة تحل البورت')
+    assert.ok(src.includes("asName === 'SERVER_PORT'"), 'لازم يفهم القيمة النصية')
+    assert.ok(src.includes('HEALTH_PORT مكتوب'), 'لازم يطبع سبب واضح')
+})
+
+test('🛡️ .env.example بيحذّر من HEALTH_PORT على المنصات', async () => {
+    const fsMod = await import('node:fs/promises')
+    const env = await fsMod.readFile('./.env.example', 'utf8')
+    assert.ok(env.includes('SERVER_PORT'), 'لازم يشرح SERVER_PORT')
+    assert.ok(env.includes('متحطهوش') || env.includes('لو حطيته هنا هيتغلب'),
+        'لازم يحذّر إن HEALTH_PORT بيتغلب على بورت المنصة')
+})

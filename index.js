@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.9.8
+ *  WhatsApp Sound Sticker Bot  v2.9.9
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -433,12 +433,38 @@ ${line}
  * لو مفيش ولا واحد مفيش سيرفر صحة — البوت نفسه شغال عادي.
  * يعني غياب البورت مش مشكلة، مجرد ميزة إضافية بتختفي.
  */
-const HEALTH_PORT =
-    Number(
-        process.env.HEALTH_PORT ||
-        process.env.SERVER_PORT ||
-        process.env.PORT
-    ) || 0
+/* 🛡️ حماية: لو حد كتب HEALTH_PORT=SERVER_PORT حرفيًا (زي ما دليل
+ * قديم كان بيقول)، Number() بترجّع NaN وسيرفر الصحة بيسكت خالص.
+ * بنكتشف الحالة دي ونطبع سبب واضح بدل الفشل الصامت.
+ */
+function resolveHealthPort() {
+    const raw = process.env.HEALTH_PORT
+    const platform = process.env.SERVER_PORT || process.env.PORT || ''
+
+    // HEALTH_PORT مكتوب بنص مش رقم؟
+    if (raw && !/^\d+$/.test(String(raw).trim())) {
+        const asName = String(raw).trim()
+
+        // الحالة الشائعة: HEALTH_PORT=SERVER_PORT
+        if (asName === 'SERVER_PORT' || asName === 'PORT') {
+            const val = Number(process.env[asName]) || 0
+            console.warn(
+                `[health] ⚠️  HEALTH_PORT مكتوب "${asName}" — مش رقم. ` +
+                `استخدمنا قيمته: ${val || 'مفيش'}`
+            )
+            return val
+        }
+
+        console.warn(
+            `[health] ⚠️  HEALTH_PORT="${raw}" مش رقم — سيرفر الصحة مش هيشتغل`
+        )
+        return 0
+    }
+
+    return Number(raw || platform) || 0
+}
+
+const HEALTH_PORT = resolveHealthPort()
 let healthServer = null
 let isConnected = false
 
@@ -506,7 +532,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.9.8',
+                version: '2.9.9',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -540,7 +566,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.9.8
+  🎬 WhatsApp Sound Sticker Bot  v2.9.9
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
