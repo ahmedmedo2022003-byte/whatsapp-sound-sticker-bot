@@ -1,17 +1,17 @@
 /**
  * ================================================================
  *  WhatsApp Sound Sticker Bot
- *  ------------------------------------------------
- *  بوت واتساب بيحوّل الفيديوهات لستيكرات صوتية أصلية
- *  (الستيكر نفسه فيه الصوت — المستقبِل بيدوس 🔊 ويسمع)
+ * ================================================================
+ *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
+ *  so Arabic looks broken in the console. All WhatsApp messages
+ *  stay in Arabic (WhatsApp renders them correctly).
  *
- *  الأمر الأساسي:  /ahmed
- *  - ابعت فيديو فيه صوت واكتب /ahmed في الكابشن
- *  - أو ردّ على فيديو فيه صوت واكتب /ahmed
+ *  Usage:
+ *    npm start                          -> interactive menu
+ *    npm start -- 201012345678          -> pairing code directly
+ *    PHONE_NUMBER=201012345678 npm start
  *
- *  التشغيل:  npm start
- *  الربط:    - QR (لو شغال على جهاز تاني)
- *            - أو كود ربط 8 أرقام (لو شغال على نفس الموبايل)
+ *  Commands:  /hello   /menu   /ahmed
  * ================================================================
  */
 
@@ -34,36 +34,24 @@ import { sendHello } from './lib/hello.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 /* ------------------------------------------------------------------ */
-/*  الإعدادات                                                          */
+/*  Config                                                            */
 /* ------------------------------------------------------------------ */
 
 const PREFIX = process.env.PREFIX || '/'
 const SESSION_DIR = process.env.SESSION_DIR || path.join(__dirname, 'session')
+const PAIRING_FILE = path.join(__dirname, 'pairing-code.txt')
 
-// رقم الواتساب اللي هيتشغل عليه البوت (بصيغة دولية بدون + مثال: 201234567890)
-// لو حطيته، البوت هيطلب كود ربط تلقائيًا بدل الـQR
+// Phone number in international format, digits only (e.g. 201012345678)
 const PHONE_NUMBER = (process.env.PHONE_NUMBER || '').replace(/[^0-9]/g, '')
+const CLI_PHONE = (process.argv[2] || '').replace(/[^0-9]/g, '')
 
-// أوامر إنشاء الستيكر الصوتي
-// المستخدمين اللي شافوا الترحيب (بيتحفظ على القرص)
-const SEEN_FILE = path.join(SESSION_DIR, '..', 'seen-users.json')
-let seenUsers = new Set()
-try {
-    if (fs.existsSync(SEEN_FILE)) {
-        seenUsers = new Set(JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')))
-    }
-} catch { seenUsers = new Set() }
-function persistSeen() {
-    try { fs.writeFileSync(SEEN_FILE, JSON.stringify([...seenUsers])) } catch { }
-}
+const STICKER_COMMANDS = new Set(['ahmed', 'sticker', 'sound', 'ستيكر', 'استيكر'])
+const HELLO_COMMANDS = new Set(['hello', 'hi', 'start', 'اهلا', 'أهلا', 'السلام', 'سلام'])
+const MENU_COMMANDS = new Set(['menu', 'help', 'اوامر', 'أوامر', 'مساعدة'])
 
-const STICKER_COMMANDS = new Set([
-    'ahmed',
-    'sticker',
-    'sound',
-    'ستيكر',
-    'استيكر'
-])
+/* ------------------------------------------------------------------ */
+/*  WhatsApp-side messages (Arabic is fine here)                      */
+/* ------------------------------------------------------------------ */
 
 const MENU_TEXT =
 `╭━━━〔 *Sound Sticker Bot* 〕━━━⬣
@@ -85,50 +73,117 @@ const MENU_TEXT =
 ┃ 🎨 الجودة: 512×512 WebP
 ╰━━━━━━━━━━━━━━━━━⬣`
 
-const HELP_TEXT =
-`👋 اكتب *${PREFIX}hello* عشان تشوف كل المميزات وطريقة الاستخدام`
+const HELP_TEXT = `👋 اكتب *${PREFIX}hello* عشان تشوف كل المميزات وطريقة الاستخدام`
 
 /* ------------------------------------------------------------------ */
-/*  Logger                                                             */
+/*  Seen users (first-time auto welcome)                              */
+/* ------------------------------------------------------------------ */
+
+const SEEN_FILE = path.join(__dirname, 'seen-users.json')
+let seenUsers = new Set()
+try {
+    if (fs.existsSync(SEEN_FILE)) seenUsers = new Set(JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')))
+} catch { seenUsers = new Set() }
+function persistSeen() {
+    try { fs.writeFileSync(SEEN_FILE, JSON.stringify([...seenUsers])) } catch { }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Logger                                                            */
 /* ------------------------------------------------------------------ */
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' }).child({ module: 'main' })
 
 /* ------------------------------------------------------------------ */
-/*  Pairing helper — لو مفيش رقم، نسأل المستخدم                   */
+/*  Terminal helpers (English only)                                   */
 /* ------------------------------------------------------------------ */
 
-function askPhoneNumber() {
+const line = '='.repeat(50)
+
+function banner(text) {
+    console.log(`\n${line}\n  ${text}\n${line}`)
+}
+
+function ask(question) {
     return new Promise((resolve) => {
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-        console.log(`
-╭──────────────────────────────────────────────╮
-│  🔗 ربط البوت بواتساب                        │
-├──────────────────────────────────────────────┤
-│  1) QR   — لو بتشغّل على جهاز تاني           │
-│  2) كود  — لو بتشغّل على نفس الموبايل        │
-╰──────────────────────────────────────────────╯
-`)
-        rl.question('اكتب اختيارك (1 = QR، 2 = كود ربط): ', (choice) => {
-            if (String(choice).trim() === '2') {
-                rl.question('\n📱 اكتب رقم الواتساب بالصيغة الدولية (بدون + أو 00)\nمثال: 201012345678\n> ', (num) => {
-                    rl.close()
-                    resolve((num || '').replace(/[^0-9]/g, ''))
-                })
-            } else {
-                rl.close()
-                resolve('')
-            }
+        rl.question(question, (answer) => {
+            rl.close()
+            resolve((answer || '').trim())
         })
     })
 }
 
+async function askPairingMethod() {
+    console.log(`
+${line}
+  HOW DO YOU WANT TO LINK THE BOT?
+${line}
+  1) Pairing code  - run on THIS phone (Termux)
+  2) QR code       - run on a PC / server, scan with phone
+${line}`)
+
+    const choice = await ask('Choose 1 or 2: ')
+
+    if (choice === '2') return ''
+
+    console.log(`
+${line}
+  Enter your WhatsApp number in international format
+  Example: 201012345678   (country code first, no +, no 00)
+${line}`)
+
+    const phone = await ask('Phone number: ')
+    const digits = (phone || '').replace(/[^0-9]/g, '')
+
+    if (digits.length < 8) {
+        console.log('\n[!] That number looks too short. Falling back to QR mode.\n')
+        return ''
+    }
+    return digits
+}
+
+function printPairingCode(code) {
+    const pretty = code?.match(/.{1,4}/g)?.join('-') || code
+
+    // Save for later reference
+    try { fs.writeFileSync(PAIRING_FILE, String(pretty)) } catch { }
+
+    console.log(`
+${'#'.repeat(50)}
+#
+#     PAIRING CODE:   ${pretty}
+#
+${'#'.repeat(50)}
+
+  On THIS phone:
+    1. Open WhatsApp
+    2. Settings  >  Linked Devices
+    3. Tap  "Link a device"
+    4. Tap  "Link with phone number instead"
+    5. Type:   ${pretty}
+
+  ${line}
+  - The code expires after a few minutes.
+  - Only the NEWEST code works. If a new one appears below,
+    use that one instead.
+  - Keep this window open while linking.
+  ${line}
+`)
+}
+
 /* ------------------------------------------------------------------ */
-/*  Connection                                                         */
+/*  Connection                                                        */
 /* ------------------------------------------------------------------ */
 
-async function start(phoneOverride) {
+let wasConnected = false
+let pairingAttempts = 0
+
+async function start(phoneArg) {
     fs.mkdirSync(SESSION_DIR, { recursive: true })
+
+    const phone = (phoneArg || '').replace(/[^0-9]/g, '')
+    const usePairing = Boolean(phone)
 
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR)
     const { version } = await fetchLatestBaileysVersion()
@@ -138,7 +193,7 @@ async function start(phoneOverride) {
         auth: state,
         logger: pino({ level: 'silent' }),
         browser: Browsers.ubuntu('Chrome'),
-        markOnlineOnConnect: false, // عشان تفضل تستقبل إشعارات على تليفونك
+        markOnlineOnConnect: false,
         syncFullHistory: false,
         generateHighQualityLinkPreview: false
     })
@@ -148,87 +203,92 @@ async function start(phoneOverride) {
     let pairingRequested = false
     let qrShown = false
 
-    const requestPairing = async (phone) => {
-        if (pairingRequested || !phone) return
+    const requestPairing = async () => {
+        if (pairingRequested) return
         pairingRequested = true
+        pairingAttempts++
+
         try {
-            await new Promise((r) => setTimeout(r, 1500)) // نفسح فرصة للاتصال
+            // Give the websocket a moment to settle before asking for a code
+            await new Promise((r) => setTimeout(r, 2000))
             const code = await sock.requestPairingCode(phone)
-            const pretty = code?.match(/.{1,4}/g)?.join('-') || code
-            console.log(`
-╔══════════════════════════════════════════════════╗
-║  🔑 كود الربط بتاعك:  ${pretty}
-╠══════════════════════════════════════════════════╣
-║  الخطوات في واتساب:                              ║
-║                                                  ║
-║  1) افتح واتساب على نفس الموبايل                 ║
-║  2) الإعدادات (⚙️) > الأجهزة المرتبطة            ║
-║  3) دوس "ربط جهاز"                               ║
-║  4) اختار "الربط برقم الهاتف"                    ║
-║  5) اكتب الكود اللي فوق 👆                       ║
-║                                                  ║
-║  ⏳ الكود صالح لدقايق قليلة — لو انتهى،          ║
-║     اقفل البوت وشغّله تاني عشان يجيب كود جديد   ║
-╚══════════════════════════════════════════════════╝
-`)
+            printPairingCode(code)
         } catch (err) {
-            console.log(`\n⚠️ مش قادر أطلب كود ربط: ${err?.message || err}`)
-            console.log('   جرّب تشغّل تاني، أو استخدم QR لو بتشغل على جهاز تاني.')
+            console.log(`\n[!] Could not request a pairing code: ${err?.message || err}`)
+            console.log('    Retrying with a fresh code in a moment...\n')
         }
     }
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+        /* ---------- QR ---------- */
         if (qr) {
-            if (PHONE_NUMBER || phoneOverride) {
-                // في رقم → كود ربط، من غير QR
-                await requestPairing(PHONE_NUMBER || phoneOverride)
+            if (usePairing) {
+                await requestPairing()
             } else if (!qrShown) {
                 qrShown = true
-                console.log('\n📱 امسح الـQR ده من واتساب > الإعدادات > الأجهزة المرتبطة > ربط جهاز:\n')
+                console.log('\nScan this QR with WhatsApp > Linked Devices > Link a device:\n')
                 qrcode.generate(qr, { small: true })
-                console.log('\n⏳ (لو الـQR بيتبدل بسرعة، شغّل البوت تاني واختار "كود ربط" بدل الـQR)\n')
+                console.log('\n(If the QR keeps refreshing, restart and choose option 1 for a pairing code.)\n')
             }
         }
 
+        /* ---------- Open ---------- */
         if (connection === 'open') {
-            const me = sock.user?.id ? jidNormalizedUser(sock.user.id) : '?'
-            console.log(`
-╔════════════════════════════════════════╗
-║  ✅ البوت اتوصّل واشتغل!              ║
-╚════════════════════════════════════════╝
-   الرقم: ${me}
-   الأمر: ${PREFIX}ahmed
+            wasConnected = true
+            pairingAttempts = 0
+            try { fs.rmSync(PAIRING_FILE, { force: true }) } catch { }
 
-   📹 ابعت فيديو فيه صوت واكتب ${PREFIX}ahmed في الكابشن
-   ↳ أو ردّ على فيديو واكتب ${PREFIX}ahmed
+            const me = sock.user?.id ? jidNormalizedUser(sock.user.id) : 'unknown'
+            console.log(`
+${line}
+  CONNECTED OK
+${line}
+  Number : ${me}
+  Command: ${PREFIX}ahmed   (reply to a video with sound)
+
+  Try:  /hello   /menu   /ahmed
+${line}
 `)
-            if (process.env.NOTIFY_SELF === 'true' && me !== '?') {
+            if (process.env.NOTIFY_SELF === 'true' && me !== 'unknown') {
                 sock.sendMessage(me, {
                     text: `✅ بوت الستيكرات الصوتية شغّال!\n\nابعت فيديو فيه صوت واكتب ${PREFIX}ahmed في الكابشن 🎬🔊`
                 }).catch(() => { })
             }
         }
 
+        /* ---------- Close ---------- */
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode
             const loggedOut = statusCode === DisconnectReason.loggedOut
+
             if (loggedOut) {
-                console.log('\n❌ تم تسجيل الخروج من الجهاز ده.')
-                console.log('   امسح مجلد session/ وامسح QR أو اطلب كود ربط من جديد.')
+                console.log(`\n[!] This device was unlinked from WhatsApp.`)
+                console.log(`    Delete the session folder and run again:\n      rm -rf session && npm start\n`)
                 process.exit(1)
             }
-            // 401/428 = فشل الاقتران → مش هنلف في حلقة
-            const fatal = statusCode === 401 || statusCode === 428
-            console.log(`\n⚠️ الاتصال اتقطع (${statusCode}) — بحاول أرجع تاني...`)
-            if (fatal) {
-                console.log('   لو فضل يفشل: امسح مجلد session/ وشغّل البوت تاني.')
+
+            if (!wasConnected && usePairing) {
+                // Pairing never completed -> old code is now invalid
+                console.log(`\n[!] Pairing did not complete (status ${statusCode}).`)
+                if (pairingAttempts >= 3) {
+                    console.log('    Several attempts failed. Most common causes:')
+                    console.log('      - Wrong phone number format (use 20XXXXXXXXXX, no + or 0)')
+                    console.log('      - Too many linked devices (max 4) - remove one in WhatsApp')
+                    console.log('      - The code expired before it was entered\n')
+                }
+                console.log('    Requesting a NEW pairing code in 5 seconds...')
+                console.log('    >>> Only the NEWEST code on screen is valid. <<<\n')
+                setTimeout(() => start(phone), 5000)
+                return
             }
-            setTimeout(() => start(phoneOverride), 3000)
+
+            console.log(`\n[!] Connection closed (status ${statusCode}). Reconnecting in 3s...`)
+            setTimeout(() => start(phone), 3000)
         }
     })
 
     /* -------------------------------------------------------------- */
-    /*  Message handling                                              */
+    /*  Messages                                                      */
     /* -------------------------------------------------------------- */
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -246,7 +306,7 @@ async function start(phoneOverride) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Message handler                                                    */
+/*  Message handler                                                   */
 /* ------------------------------------------------------------------ */
 
 async function handleMessage(sock, msg) {
@@ -255,7 +315,6 @@ async function handleMessage(sock, msg) {
     const jid = msg.key.remoteJid
     if (!jid || jid === 'status@broadcast') return
 
-    // استخراج النص (رسالة عادية أو كابشن ميديا)
     const content = msg.message
     const text =
         content.conversation ||
@@ -271,22 +330,20 @@ async function handleMessage(sock, msg) {
 
     const body = trimmed.slice(PREFIX.length).trim()
     const command = body.split(/\s+/)[0]?.toLowerCase()
-
     const senderId = msg.key.participant || msg.key.remoteJid
 
-    /* ---------------- /hello → الترحيب ---------------- */
-    if (['hello', 'hi', 'start', 'اهلا', 'أهلا', 'السلام', 'سلام'].includes(command)) {
+    /* ---- /hello ---- */
+    if (HELLO_COMMANDS.has(command)) {
         seenUsers.add(senderId)
         persistSeen()
         await sendHello(sock, jid, msg, PREFIX)
         return
     }
 
-    /* ---------------- ترحيب تلقائي لأول مرة ---------------- */
+    /* ---- first-time auto welcome (DMs only) ---- */
     if (!seenUsers.has(senderId)) {
         seenUsers.add(senderId)
         persistSeen()
-        // بس في الشات الفردي — عشان ميزعجش الجروبات
         if (!jid.endsWith('@g.us')) {
             await sendHello(sock, jid, null, PREFIX).catch(() => { })
         } else {
@@ -294,24 +351,21 @@ async function handleMessage(sock, msg) {
         }
     }
 
-    /* ---------------- قائمة / مساعدة ---------------- */
-    if (['menu', 'help', 'اوامر', 'أوامر', 'مساعدة'].includes(command)) {
+    /* ---- /menu ---- */
+    if (MENU_COMMANDS.has(command)) {
         await sock.sendMessage(jid, { text: MENU_TEXT }, { quoted: msg })
         return
     }
 
-    /* ---------------- /ahmed → ستيكر صوتي ---------------- */
+    /* ---- /ahmed -> sound sticker ---- */
     if (STICKER_COMMANDS.has(command)) {
         const found = findVideoMessage(msg)
-
         if (!found) {
             await sock.sendMessage(jid, { text: HELP_TEXT }, { quoted: msg })
             return
         }
 
-        // ⏳ إن البوت شغال على الطلب
         await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } }).catch(() => { })
-
         try {
             await videoToSoundSticker(sock, jid, found.message, msg, logger)
             await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } }).catch(() => { })
@@ -325,49 +379,48 @@ async function handleMessage(sock, msg) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Boot                                                               */
+/*  Boot                                                              */
 /* ------------------------------------------------------------------ */
 
 console.log(`
-╔══════════════════════════════════════╗
-║   🎬 WhatsApp Sound Sticker Bot      ║
-║   الأمر: ${PREFIX}ahmed                      ║
-╚══════════════════════════════════════╝
-`)
+${line}
+  WhatsApp Sound Sticker Bot  v1.2.0
+${line}
+  Commands : /hello   /menu   /ahmed
+  Note     : Terminal is English only (Termux has no RTL).
+             WhatsApp messages are still in Arabic.
+${line}`)
 
 process.on('uncaughtException', (e) => logger.error({ e }, 'uncaughtException'))
 process.on('unhandledRejection', (e) => logger.error({ e }, 'unhandledRejection'))
 
-/* ---------------- فحص FFmpeg عند الإقلاع ---------------- */
+/* FFmpeg check */
 try {
     await assertFfmpeg()
-    console.log(`🎬 FFmpeg جاهز: ${FFMPEG_BIN}\n`)
-} catch (e) {
+    console.log(`\n[OK] FFmpeg ready: ${FFMPEG_BIN}`)
+} catch {
     console.log(`
-╔══════════════════════════════════════════════════╗
-║  ⚠️  تحذير: FFmpeg مش متسطّب!                     ║
-╚══════════════════════════════════════════════════╝
-   البوت هيشتغل، بس أمر /ahmed مش هيقدر يعمل ستيكر.
+${line}
+  WARNING: FFmpeg not found!
+${line}
+  The bot will connect, but /ahmed cannot make stickers.
 
-   📱 على Termux اكتب:
-      pkg install ffmpeg
+  On Termux run:   pkg install ffmpeg
+  On Linux run:    sudo apt install ffmpeg
 
-   💻 على اللينكس/أوبونتو:
-      sudo apt install ffmpeg
-
-   وبعدين شغّل البوت تاني.
-`)
+  Then start the bot again.
+${line}`)
 }
 
-// لو مجلد الجلسة فيه session موجودة → اتصل على طول
 const hasSession = fs.existsSync(SESSION_DIR) && fs.readdirSync(SESSION_DIR).length > 0
 
 if (hasSession) {
     start()
+} else if (CLI_PHONE) {
+    start(CLI_PHONE)
 } else if (PHONE_NUMBER) {
     start(PHONE_NUMBER)
 } else {
-    // أول تشغيل ومن غير رقم → نسأله
-    const phone = await askPhoneNumber()
+    const phone = await askPairingMethod()
     start(phone || undefined)
 }
