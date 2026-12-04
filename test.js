@@ -361,16 +361,16 @@ console.log('\n🎨 اسم الملصق (metadata — مش رسم على الص�
 test('الحقل accessibilityLabel = field 22', async () => {
     const { proto } = await import('baileys')
     const b = Buffer.from(proto.Message.StickerMessage.encode(
-        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'Ahmed' })
+        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'by ahmed' })
     ).finish())
     assert.ok(b.includes(Buffer.from([0xb2, 0x01])), 'tag field 22 (0xb2 0x01)')
-    assert.ok(b.includes(Buffer.from('Ahmed')), 'الاسم نفسه موجود')
+    assert.ok(b.includes(Buffer.from('by ahmed')), 'الاسم نفسه موجود')
 })
 
 test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات', async () => {
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
-    assert.strictEqual(st.stickerName, 'Ahmed')
+    assert.strictEqual(st.stickerName, 'by ahmed')
     assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
 })
 
@@ -431,7 +431,7 @@ test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
     assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
-    assert.strictEqual(st.stickerName, 'Ahmed', 'اسم الملصق الافتراضي')
+    assert.strictEqual(st.stickerName, 'by ahmed', 'اسم الملصق الافتراضي')
     assert.strictEqual(st.burnWatermark, false, 'الرسم على الصورة مقفول افتراضيًا')
 })
 
@@ -1157,16 +1157,16 @@ console.log('\n🎨 اسم الملصق (metadata — مش رسم على الص�
 test('الحقل accessibilityLabel = field 22', async () => {
     const { proto } = await import('baileys')
     const b = Buffer.from(proto.Message.StickerMessage.encode(
-        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'Ahmed' })
+        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'by ahmed' })
     ).finish())
     assert.ok(b.includes(Buffer.from([0xb2, 0x01])), 'tag field 22 (0xb2 0x01)')
-    assert.ok(b.includes(Buffer.from('Ahmed')), 'الاسم نفسه موجود')
+    assert.ok(b.includes(Buffer.from('by ahmed')), 'الاسم نفسه موجود')
 })
 
 test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات', async () => {
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
-    assert.strictEqual(st.stickerName, 'Ahmed')
+    assert.strictEqual(st.stickerName, 'by ahmed')
     assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
 })
 
@@ -1227,7 +1227,7 @@ test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
     assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
-    assert.strictEqual(st.stickerName, 'Ahmed', 'اسم الملصق الافتراضي')
+    assert.strictEqual(st.stickerName, 'by ahmed', 'اسم الملصق الافتراضي')
     assert.strictEqual(st.burnWatermark, false, 'الرسم على الصورة مقفول افتراضيًا')
 })
 
