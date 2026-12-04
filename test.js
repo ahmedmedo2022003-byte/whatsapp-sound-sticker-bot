@@ -656,59 +656,112 @@ await testAsync('🔴 4 ترميزات متوازية لنفس الفيديو �
 /* ---------- 🎨 حزمة الملصقات ---------- */
 console.log('\n🎨 حزمة الملصقات (by ahmed🔥):')
 
-await testAsync('StickerPackMessage بيتبني بالحقول الصح', async () => {
-    const { sendStickerPack } = await import('./lib/stickerPack.js')
+await testAsync('StickerPackMessage بيتبني بالحقول الصح + تشفير سليم', async () => {
+    const { sendStickerPack, resetPackState } = await import('./lib/stickerPack.js')
     const { proto } = await import('baileys')
-    let enc = null
+    const crypto = await import('node:crypto')
+
+    resetPackState()
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
+    const fakeSticker = Buffer.from('RIFFxxxxWEBPVP8L-fake-sticker-data','ascii')
+
+    let cap = null
     const sock = {
-        user: { id: '201:1@s.whatsapp.net' },
-        relayMessage: async (_, m) => { enc = Buffer.from(proto.Message.encode(m).finish()); return 'id' }
+        user: { id: '1@s.whatsapp.net' },
+        waUploadToServer: async (p, o) => {
+            const fs2 = await import('node:fs/promises')
+            cap = { enc: await fs2.readFile(p), mediaType: o.mediaType }
+            return { url: 'https://x/p', directPath: '/v/p' }
+        },
+        relayMessage: async (_, m) => { cap.msg = m; return 'id' }
     }
+
     await sendStickerPack(sock, 't@s.whatsapp.net', {
-        name: 'by ahmed🔥', publisher: 'ahmed',
-        stickers: [{ name: 's0.webp', isAnimated: true, emojis: ['🔥'], label: 'by ahmed' }]
+        trayBuffer: png,
+        stickers: [{ name: 's0.webp', buffer: fakeSticker, isAnimated: true, emojis: ['🔥'], label: 'by ahmed' }]
     })
 
-    assert.ok(enc.includes(Buffer.from([0xB2, 0x05])), 'field 86 (stickerPackMessage)')
-    assert.ok(enc.includes(Buffer.from('by ahmed🔥')), 'اسم الحزمة')
-    assert.ok(enc.includes(Buffer.from('ahmed')), 'الناشر')
-    assert.ok(enc.includes(Buffer.from('com.ahmed.soundsticker')), 'معرف الحزمة')
-    assert.ok(enc.includes(Buffer.from('s0.webp')), 'ملف الملصق')
-    assert.ok(enc.includes(Buffer.from('tray_icon')), 'الأيقونة')
+    // 1) mediaType الصح
+    assert.strictEqual(cap.mediaType, 'sticker-pack', 'mediaType لازم يكون sticker-pack')
 
-    // نفك نتأكد
-    const d = proto.Message.decode(enc)
-    assert.strictEqual(d.stickerPackMessage.name, 'by ahmed🔥')
-    assert.strictEqual(d.stickerPackMessage.publisher, 'ahmed')
+    // 2) التشفير: نفك ونشوف ZIP
+    const d = proto.Message.decode(Buffer.from(proto.Message.encode(cap.msg).finish()))
+    const p2 = d.stickerPackMessage
+    const mk = Buffer.from(p2.mediaKey)
+    const ex = Buffer.from(crypto.hkdfSync('sha256', mk, Buffer.alloc(32),
+        Buffer.from('WhatsApp Sticker Pack Keys'), 112))
+    const iv = ex.subarray(0, 16), ck = ex.subarray(16, 48), mack = ex.subarray(48, 80)
+    const ct = cap.enc.subarray(0, cap.enc.length - 10)
+    const macOK = crypto.createHmac('sha256', mack).update(iv).update(ct).digest()
+        .subarray(0, 10).equals(cap.enc.subarray(cap.enc.length - 10))
+    assert.ok(macOK, 'HMAC لازم يطابق')
+
+    const dec = crypto.createDecipheriv('aes-256-cbc', ck, iv)
+    const zip = Buffer.concat([dec.update(ct), dec.final()])
+    assert.strictEqual(zip.subarray(0, 4).toString('hex'), '504b0304', 'ZIP signature')
+
+    // 3) المحتوى جوه الـZIP
+    assert.ok(zip.includes(Buffer.from('tray_icon.png')), 'أيقونة الحزمة جوه ZIP')
+    assert.ok(zip.includes(Buffer.from('s0.webp')), 'الملصق جوه ZIP')
+    assert.ok(zip.includes(fakeSticker), 'بيانات الملصق مطابقة')
+
+    // 4) حقول الرسالة
+    assert.strictEqual(p2.name, 'by ahmed🔥')
+    assert.strictEqual(p2.publisher, 'ahmed')
+    assert.strictEqual(Buffer.from(p2.fileEncSha256).length, 32, 'fileEncSha256 = 32 byte')
+    assert.strictEqual(Buffer.from(p2.mediaKey).length, 32, 'mediaKey = 32 byte')
+    assert.ok(p2.directPath, 'directPath موجود')
+    assert.strictEqual(p2.stickers[0].fileName, 's0.webp')
+    assert.strictEqual(p2.stickers[0].accessibilityLabel, 'by ahmed')
 })
 
 await testAsync('الحزمة بتتبعت مرة واحدة بس', async () => {
     const { sendStickerPack, resetPackState, hasPack, ensurePackSent } = await import('./lib/stickerPack.js')
-    const { proto } = await import('baileys')
     resetPackState()
     const sent = []
     const sock = {
         user: { id: '1@s.whatsapp.net' },
+        waUploadToServer: async () => ({ url: 'https://x/p', directPath: '/v/p' }),
         relayMessage: async (_, m) => { sent.push(m); return 'id' }
     }
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
+    const one = { trayBuffer: png, stickers: [{ name: 'a.webp', buffer: Buffer.from('x') }] }
+
     assert.strictEqual(hasPack(), false, 'البداية مفيش حزمة')
-    const first = await ensurePackSent(sock, 't@s.whatsapp.net', { stickers: [] })
+    const first = await ensurePackSent(sock, 't@s.whatsapp.net', one)
     assert.strictEqual(first, true, 'أول مرة = اتبعتت')
     assert.strictEqual(hasPack(), true)
-    const second = await ensurePackSent(sock, 't@s.whatsapp.net', { stickers: [] })
+    const second = await ensurePackSent(sock, 't@s.whatsapp.net', one)
     assert.strictEqual(second, false, 'تاني مرة = مبتتبعتش')
     assert.strictEqual(sent.length, 1, 'رسالة حزمة واحدة بس')
 })
 
+await testAsync('الحزمة بدون أيقونة أو ملصقات بترمي خطأ واضح', async () => {
+    const { sendStickerPack, resetPackState } = await import('./lib/stickerPack.js')
+    resetPackState()
+    const sock = { user: {}, waUploadToServer: async () => ({ directPath: '/v/p' }), relayMessage: async () => 'id' }
+    let err1 = null, err2 = null
+    try { await sendStickerPack(sock, 't@s', { stickers: [{ name:'a', buffer: Buffer.from('x') }] }) } catch (e) { err1 = e }
+    try { await sendStickerPack(sock, 't@s', { trayBuffer: Buffer.from('x'), stickers: [] }) } catch (e) { err2 = e }
+    assert.ok(err1 && err1.message.includes('أيقونة'), 'لازم يقول لازم أيقونة')
+    assert.ok(err2 && err2.message.includes('ملصق'), 'لازم يقول لازم ملصق')
+})
+
 test('الحزمة مش بتتداخل مع الملصق الصوتي (field 134)', async () => {
-    const { sendStickerPack } = await import('./lib/stickerPack.js')
+    const { sendStickerPack, resetPackState } = await import('./lib/stickerPack.js')
     const { proto } = await import('baileys')
+    resetPackState()
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
     let enc = null
     const sock = {
         user: { id: '1@s.whatsapp.net' },
+        waUploadToServer: async () => ({ url: 'https://x/p', directPath: '/v/p' }),
         relayMessage: async (_, m) => { enc = Buffer.from(proto.Message.encode(m).finish()); return 'id' }
     }
-    await sendStickerPack(sock, 't@s.whatsapp.net', { stickers: [] })
+    await sendStickerPack(sock, 't@s.whatsapp.net', {
+        trayBuffer: png,
+        stickers: [{ name: 'a.webp', buffer: Buffer.from('xx') }]
+    })
     // لو دخلت في 134، الملصق الصوتي هيبوظ
     assert.ok(!enc.includes(Buffer.from([0xB2, 0x08])), 'مفيش field 134 في رسالة الحزمة')
     assert.ok(enc.includes(Buffer.from([0xB2, 0x05])), 'فيه field 86 بس')
@@ -1535,59 +1588,22 @@ await testAsync('🔴 4 ترميزات متوازية لنفس الفيديو �
 /* ---------- 🎨 حزمة الملصقات ---------- */
 console.log('\n🎨 حزمة الملصقات (by ahmed🔥):')
 
-await testAsync('StickerPackMessage بيتبني بالحقول الصح', async () => {
-    const { sendStickerPack } = await import('./lib/stickerPack.js')
+
+test('الحزمة مش بتتداخل مع الملصق الصوتي (field 134)', async () => {
+    const { sendStickerPack, resetPackState } = await import('./lib/stickerPack.js')
     const { proto } = await import('baileys')
+    resetPackState()
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
     let enc = null
     const sock = {
-        user: { id: '201:1@s.whatsapp.net' },
+        user: { id: '1@s.whatsapp.net' },
+        waUploadToServer: async () => ({ url: 'https://x/p', directPath: '/v/p' }),
         relayMessage: async (_, m) => { enc = Buffer.from(proto.Message.encode(m).finish()); return 'id' }
     }
     await sendStickerPack(sock, 't@s.whatsapp.net', {
-        name: 'by ahmed🔥', publisher: 'ahmed',
-        stickers: [{ name: 's0.webp', isAnimated: true, emojis: ['🔥'], label: 'by ahmed' }]
+        trayBuffer: png,
+        stickers: [{ name: 'a.webp', buffer: Buffer.from('xx') }]
     })
-
-    assert.ok(enc.includes(Buffer.from([0xB2, 0x05])), 'field 86 (stickerPackMessage)')
-    assert.ok(enc.includes(Buffer.from('by ahmed🔥')), 'اسم الحزمة')
-    assert.ok(enc.includes(Buffer.from('ahmed')), 'الناشر')
-    assert.ok(enc.includes(Buffer.from('com.ahmed.soundsticker')), 'معرف الحزمة')
-    assert.ok(enc.includes(Buffer.from('s0.webp')), 'ملف الملصق')
-    assert.ok(enc.includes(Buffer.from('tray_icon')), 'الأيقونة')
-
-    // نفك نتأكد
-    const d = proto.Message.decode(enc)
-    assert.strictEqual(d.stickerPackMessage.name, 'by ahmed🔥')
-    assert.strictEqual(d.stickerPackMessage.publisher, 'ahmed')
-})
-
-await testAsync('الحزمة بتتبعت مرة واحدة بس', async () => {
-    const { sendStickerPack, resetPackState, hasPack, ensurePackSent } = await import('./lib/stickerPack.js')
-    const { proto } = await import('baileys')
-    resetPackState()
-    const sent = []
-    const sock = {
-        user: { id: '1@s.whatsapp.net' },
-        relayMessage: async (_, m) => { sent.push(m); return 'id' }
-    }
-    assert.strictEqual(hasPack(), false, 'البداية مفيش حزمة')
-    const first = await ensurePackSent(sock, 't@s.whatsapp.net', { stickers: [] })
-    assert.strictEqual(first, true, 'أول مرة = اتبعتت')
-    assert.strictEqual(hasPack(), true)
-    const second = await ensurePackSent(sock, 't@s.whatsapp.net', { stickers: [] })
-    assert.strictEqual(second, false, 'تاني مرة = مبتتبعتش')
-    assert.strictEqual(sent.length, 1, 'رسالة حزمة واحدة بس')
-})
-
-test('الحزمة مش بتتداخل مع الملصق الصوتي (field 134)', async () => {
-    const { sendStickerPack } = await import('./lib/stickerPack.js')
-    const { proto } = await import('baileys')
-    let enc = null
-    const sock = {
-        user: { id: '1@s.whatsapp.net' },
-        relayMessage: async (_, m) => { enc = Buffer.from(proto.Message.encode(m).finish()); return 'id' }
-    }
-    await sendStickerPack(sock, 't@s.whatsapp.net', { stickers: [] })
     // لو دخلت في 134، الملصق الصوتي هيبوظ
     assert.ok(!enc.includes(Buffer.from([0xB2, 0x08])), 'مفيش field 134 في رسالة الحزمة')
     assert.ok(enc.includes(Buffer.from([0xB2, 0x05])), 'فيه field 86 بس')

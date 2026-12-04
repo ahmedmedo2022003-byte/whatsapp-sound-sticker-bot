@@ -41,9 +41,17 @@
 
 عشان كده البوت بيعمل حاجة من اتنين:
 
-1. **`StickerPackMessage`** (field 86) — حزمة حقيقية اسمها `by ahmed🔥`
-   وناشرها `ahmed`. بتتبعت مرة واحدة أول `/make` في كل تشغيل.
-   الملصقات بعد كده بتتجمع تحتها.
+1. **`StickerPackMessage`** (field 86) — حزمة **حقيقية** (ZIP مشفّر) اسمها
+   `by ahmed🔥` وناشرها `ahmed`. بتتبعت مرة واحدة أول `/make` في كل تشغيل.
+
+   **إزاي بتتبني:**
+   ```
+   ZIP (tray_icon.png + sticker_0.webp)
+     → تشفير AES-256-CBC + HMAC-SHA256
+       HKDF info: "WhatsApp Sticker Pack Keys"
+     → رفع بـmediaType: "sticker-pack"
+     → StickerPackMessage (خطأ لو الأيقونة أو الملصق ناقص)
+   ```
 2. **`accessibilityLabel`** (field 22) على كل ملصق — للـscreen reader.
 3. **`emojis`** (field 25) — الإيموجي اللي بيظهر بجانب الملصق.
 
