@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as ss from './lib/soundSticker.js'
+import { analyzeWebpFrames, probeDuration, durationsMatch } from './lib/verify.js'
 import { proto } from 'baileys'
 
 const run = promisify(execFile)
@@ -161,5 +162,85 @@ t2('inspectWebp: firstFrameLength', info2.firstFrameLength > 0, `(${info2.firstF
 console.log('\n══════════════════════════════════════════════════')
 console.log(`  الجزء 2: ✅ ${p2} نجح   ❌ ${f2} فشل`)
 console.log('══════════════════════════════════════════════════')
-console.log(`\n  🏁 الإجمالي: ✅ ${pass + p2} نجح   ❌ ${fail + f2} فشل\n`)
-process.exit((fail + f2) > 0 ? 1 : 0)
+
+/* ------------------------------------------------------------------ */
+/*  الجزء 3: مدة الأنيميشن = مدة الصوت (السبب الجذري)                  */
+/* ------------------------------------------------------------------ */
+console.log('\n══════════════════════════════════════════════════')
+console.log('  ⏱️  الجزء 3: تطابق مدة الستيكر مع الصوت')
+console.log('══════════════════════════════════════════════════\n')
+
+let p3 = 0, f3 = 0
+const t3 = (n, ok, extra = '') => { ok ? (p3++, console.log(`  ✅ ${n} ${extra}`)) : (f3++, console.log(`  ❌ ${n} ${extra}`)) }
+
+const ffm = (await import('ffmpeg-static')).default
+const os = await import('node:os')
+
+// فيديو 1: مدد متطابقة
+{
+    const w = await fs.mkdtemp('/tmp/d1-')
+    const src = w + '/a.mp4'
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y',
+        '-f','lavfi','-i','testsrc=size=360x360:rate=25:duration=6',
+        '-f','lavfi','-i','sine=frequency=440:duration=6',
+        '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',src])
+    const T = 6, fps = 12, frames = T * fps
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-t',T.toFixed(3),'-an',
+        '-vf',['setpts=PTS-STARTPTS',`fps=fps=${fps}:round=down`,'scale=512:512:force_original_aspect_ratio=decrease',
+            'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000','setsar=1',`tpad=stop_mode=clone:stop_duration=${T.toFixed(3)}`].join(','),
+        '-frames:v',String(frames),'-c:v','libwebp','-lossless','0','-q:v','55','-compression_level','6','-loop','0','-fps_mode','cfr',w+'/s.webp'])
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-map','0:a:0','-vn','-af',`apad=whole_dur=${T.toFixed(3)}`,
+        '-t',T.toFixed(3),'-c:a','libopus','-b:a','32k','-ac','1','-ar','48000','-application','audio','-f','ogg',w+'/s.ogg'])
+    const wa = analyzeWebpFrames(await fs.readFile(w+'/s.webp'))
+    const ad = await probeDuration(ffm, w+'/s.ogg')
+    t3('فيديو عادي 6s: المدد متطابقة', durationsMatch(wa.totalMs, ad), `(webp=${(wa.totalMs/1000).toFixed(2)}s ogg=${ad.toFixed(2)}s)`)
+}
+
+// فيديو 2: الصوت أقصر من الصورة بكثير (السبب الجذري!)
+{
+    const w = await fs.mkdtemp('/tmp/d2-')
+    const src = w + '/a.mp4'
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y',
+        '-f','lavfi','-i','testsrc=size=360x360:rate=25:duration=10',
+        '-f','lavfi','-i','sine=frequency=440:duration=2',
+        '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',src])
+    const T = 10, fps = 12, frames = T * fps
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-t',T.toFixed(3),'-an',
+        '-vf',['setpts=PTS-STARTPTS',`fps=fps=${fps}:round=down`,'scale=512:512:force_original_aspect_ratio=decrease',
+            'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000','setsar=1',`tpad=stop_mode=clone:stop_duration=${T.toFixed(3)}`].join(','),
+        '-frames:v',String(frames),'-c:v','libwebp','-lossless','0','-q:v','55','-compression_level','6','-loop','0','-fps_mode','cfr',w+'/s.webp'])
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-map','0:a:0','-vn','-af',`apad=whole_dur=${T.toFixed(3)}`,
+        '-t',T.toFixed(3),'-c:a','libopus','-b:a','32k','-ac','1','-ar','48000','-application','audio','-f','ogg',w+'/s.ogg'])
+    const wa = analyzeWebpFrames(await fs.readFile(w+'/s.webp'))
+    const ad = await probeDuration(ffm, w+'/s.ogg')
+    t3('🔴 صوت أقصر من الصورة (كان بيفشل!)', durationsMatch(wa.totalMs, ad), `(webp=${(wa.totalMs/1000).toFixed(2)}s ogg=${ad.toFixed(2)}s)`)
+}
+
+// فيديو 3: الصوت أطول من الصورة
+{
+    const w = await fs.mkdtemp('/tmp/d3-')
+    const src = w + '/a.mp4'
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y',
+        '-f','lavfi','-i','testsrc=size=360x360:rate=25:duration=3',
+        '-f','lavfi','-i','sine=frequency=440:duration=9',
+        '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',src])
+    const T = 3, fps = 12, frames = T * fps
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-t',T.toFixed(3),'-an',
+        '-vf',['setpts=PTS-STARTPTS',`fps=fps=${fps}:round=down`,'scale=512:512:force_original_aspect_ratio=decrease',
+            'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000','setsar=1',`tpad=stop_mode=clone:stop_duration=${T.toFixed(3)}`].join(','),
+        '-frames:v',String(frames),'-c:v','libwebp','-lossless','0','-q:v','55','-compression_level','6','-loop','0','-fps_mode','cfr',w+'/s.webp'])
+    await run2(ffm, ['-hide_banner','-loglevel','error','-y','-i',src,'-map','0:a:0','-vn','-af',`apad=whole_dur=${T.toFixed(3)}`,
+        '-t',T.toFixed(3),'-c:a','libopus','-b:a','32k','-ac','1','-ar','48000','-application','audio','-f','ogg',w+'/s.ogg'])
+    const wa = analyzeWebpFrames(await fs.readFile(w+'/s.webp'))
+    const ad = await probeDuration(ffm, w+'/s.ogg')
+    t3('🔴 صوت أطول من الصورة (كان بيفشل!)', durationsMatch(wa.totalMs, ad), `(webp=${(wa.totalMs/1000).toFixed(2)}s ogg=${ad.toFixed(2)}s)`)
+}
+
+console.log('\n══════════════════════════════════════════════════')
+console.log(`  الجزء 3: ✅ ${p3} نجح   ❌ ${f3} فشل`)
+console.log('══════════════════════════════════════════════════')
+
+const totalPass = pass + p2 + p3
+const totalFail = fail + f2 + f3
+console.log(`\n  🏁 الإجمالي: ✅ ${totalPass} نجح   ❌ ${totalFail} فشل\n`)
+process.exit(totalFail > 0 ? 1 : 0)
