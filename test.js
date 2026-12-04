@@ -1664,3 +1664,42 @@ if (failed > 0) {
 }
 
 console.log('🎉 كل الاختبارات نجحت — البوت شغال في كل الحالات!\n')
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🐛 حماية من أخطاء ASI (Automatic Semicolon Insertion)
+ *
+ * حصلت مرة: سطر `process.on(...)` كان ملزوق بـIIFE على السطر اللي
+ * بعده بدون `;`، فالجافاسكريبت فسّرها كأنها استدعاء:
+ *     process.on(...)(function printMachineInfo(){...})()
+ * والنتيجة: "process.on(...) is not a function" والبوت مش بيقوم.
+ * الاختبار ده بيمنع رجوعها.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🛡️ مفيش IIFE ملزوق من غير ; (كان بيكسر البوت)', async () => {
+    const fsMod = await import('node:fs/promises')
+    for (const file of ['index.js']) {
+        const src = await fsMod.readFile(file, 'utf8')
+        const lines = src.split('\n')
+        for (let i = 0; i < lines.length; i++) {
+            const t = lines[i].trim()
+            // أي سطر يبدأ بـ(function أو (function لازم يكون قبله ; أو { أو }
+            if (/^\(function\b/.test(t)) {
+                let j = i - 1
+                while (j >= 0 && lines[j].trim() === '') j--
+                const prev = j >= 0 ? lines[j].trim() : ''
+                assert.ok(
+                    prev.endsWith(';') || prev.endsWith('{') || prev.endsWith('}') || prev === '',
+                    `${file}:${i + 1} — IIFE ملزوق بعد "${prev.slice(-40)}" — محتاج ; قبله`
+                )
+            }
+        }
+    }
+})
+
+test('🛡️ index.js بيتحمّل بدون أخطاء وقت التحميل', async () => {
+    // مصدر سريع: نتحقق إن الكود مش بيحتوي على process.on متبوع باستدعاء
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('index.js', 'utf8')
+    assert.ok(!/process\.on\([^)]*\)\s*\n\s*\(/.test(src),
+        'process.on متبوع بـ( في سطر جديد — خطأ ASI')
+})

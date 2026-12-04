@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.8.3
+ *  WhatsApp Sound Sticker Bot  v2.8.4
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -447,7 +447,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.8.3',
+                version: '2.8.4',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -481,7 +481,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.8.3
+  🎬 WhatsApp Sound Sticker Bot  v2.8.4
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
@@ -553,8 +553,12 @@ process.on('SIGTERM', () => { releaseLock(); process.exit(0) })
  *
  * رفع البوت على جهاز بطيء = ستيكرات بطيئة. السطور دي بتخليك
  * تعرف السبب فورًا بدل التخمين.
+ *
+ * ⚠️ الفاصلة المنقوطة قبل الـIIFE إجبارية. من غيرها السطر اللي
+ * قبلها (process.on(...)) بيتفسّر كأنه الدالة اللي بتتنادى،
+ * والنتيجة: "process.on(...) is not a function".
  * ══════════════════════════════════════════════════════════════════ */
-(function printMachineInfo() {
+;(function printMachineInfo() {
     try {
         const cpus = os.cpus()
         const cores = cpus.length
