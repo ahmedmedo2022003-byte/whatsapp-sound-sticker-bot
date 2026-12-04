@@ -7,6 +7,8 @@
 
 import assert from 'node:assert'
 import { handleMessage, extractText, isSelfChat, normalizeText, detectCommand } from './lib/handler.js'
+import { inspectWebp } from './lib/soundSticker.js'
+import { buildHelloText, resolveUserName } from './lib/hello.js'
 
 let passed = 0
 let failed = 0
@@ -165,6 +167,112 @@ await testAsync('ping من غير سلاش → يرد', async () => {
     const sock = makeSock()
     const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('ping') })
     assert.strictEqual(r.handled, true)
+})
+
+/* ---------- 🎵 SOUND STICKER FIELDS ---------- */
+console.log('\n📄 حقول الستيكر الصوتي (إصلاح "تعذر تشغيل صوت الملصق"):')
+
+test('inspectWebp: بيرفض بافر فاضي', () => {
+    const r = inspectWebp(Buffer.alloc(0))
+    assert.strictEqual(r.isAnimated, false)
+})
+
+test('inspectWebp: بيرفض ملف مش WebP', () => {
+    const r = inspectWebp(Buffer.from('NOT A WEBP FILE AT ALL'))
+    assert.strictEqual(r.isAnimated, false)
+})
+
+test('inspectWebp: بيكتشف WebP أنيميشن حقيقي', () => {
+    // نبني WebP مصغر: RIFF + WEBP + VP8X + ANIM + ANMF
+    const parts = []
+    const vp8x = Buffer.alloc(18)
+    vp8x.write('VP8X', 0, 'ascii')
+    vp8x.writeUIntLE(511, 12, 3)  // width - 1
+    vp8x.writeUIntLE(511, 15, 3)  // height - 1
+    parts.push(vp8x)
+
+    const anim = Buffer.alloc(14); anim.write('ANIM', 0, 'ascii'); parts.push(anim)
+
+    const anmf = Buffer.alloc(24); anmf.write('ANMF', 0, 'ascii'); anmf.writeUInt32LE(5000, 4); parts.push(anmf)
+
+    const body = Buffer.concat(parts)
+    const riffHeader = Buffer.alloc(12)
+    riffHeader.write('RIFF', 0, 'ascii')
+    riffHeader.writeUInt32LE(body.length + 4, 4)
+    riffHeader.write('WEBP', 8, 'ascii')
+
+    const webp = Buffer.concat([riffHeader, body])
+    const r = inspectWebp(webp)
+
+    assert.strictEqual(r.isAnimated, true, 'لازم يكتشف ANIM')
+    assert.strictEqual(r.width, 512, 'لازم يقرأ العرض')
+    assert.strictEqual(r.height, 512, 'لازم يقرأ الطول')
+    assert.ok(r.firstFrameLength > 0, 'لازم يقرأ طول أول إطار')
+})
+
+test('inspectWebp: ستيكر ثابت مش أنيميشن', () => {
+    const parts = []
+    const vp8x = Buffer.alloc(18); vp8x.write('VP8X', 0, 'ascii')
+    vp8x.writeUIntLE(511, 12, 3); vp8x.writeUIntLE(511, 15, 3)
+    parts.push(vp8x)
+    const body = Buffer.concat(parts)
+    const riffHeader = Buffer.alloc(12)
+    riffHeader.write('RIFF', 0, 'ascii'); riffHeader.writeUInt32LE(body.length + 4, 4); riffHeader.write('WEBP', 8, 'ascii')
+    const r = inspectWebp(Buffer.concat([riffHeader, body]))
+    assert.strictEqual(r.isAnimated, false)
+    assert.strictEqual(r.width, 512)
+})
+
+/* ---------- 👋 WELCOME WITH USER NAME ---------- */
+console.log('\n📄 رسالة الترحيب باسم المستخدم:')
+
+test('الترحيب فيه اسم المستخدم', () => {
+    const t = buildHelloText('/', 'محمد', 10)
+    assert.ok(t.includes('محمد'), 'لازم يكون فيه اسم المستخدم')
+    assert.ok(t.includes('البوت الخاص بـ'), 'لازم يكون فيه ذكر البوت الخاص بـ')
+    assert.ok(t.includes('ahmed'), 'لازم يكون فيه ahmed')
+    assert.ok(t.includes('🔥'), 'لازم يكون فيه 🔥')
+})
+
+test('الترحيب من غير اسم — برضه فيه ahmed 🔥', () => {
+    const t = buildHelloText('/', null, 10)
+    assert.ok(!t.includes('null'), 'مينفعش يطبع null')
+    assert.ok(t.includes('البوت الخاص بـ *ahmed* 🔥'))
+})
+
+test('resolveUserName: بياخد pushName', () => {
+    const msg = { pushName: 'Ahmed Mohamed', key: { remoteJid: 'x@s.whatsapp.net' } }
+    assert.strictEqual(resolveUserName(msg), 'Ahmed', 'بياخد أول كلمة')
+})
+
+test('resolveUserName: من الكونتاكت', () => {
+    const msg = { key: { remoteJid: '201234@s.whatsapp.net' } }
+    const contacts = new Map([['201234@s.whatsapp.net', { name: 'Sara Ali' }]])
+    assert.strictEqual(resolveUserName(msg, contacts), 'Sara')
+})
+
+test('resolveUserName: مفيش اسم → null', () => {
+    const msg = { key: { remoteJid: '201234@s.whatsapp.net' } }
+    assert.strictEqual(resolveUserName(msg, new Map()), null)
+})
+
+await testAsync('/hello بيبعت الاسم في الرسالة', async () => {
+    const sock = makeSock()
+    const msg = textMsg('/hello')
+    msg.pushName = 'Kareem'
+    await handleMessage({ ...makeCtx(sock), msg })
+    const caption = sock.sent[0]?.content?.caption || ''
+    assert.ok(caption.includes('Kareem'), 'الرسالة لازم فيها الاسم')
+    assert.ok(caption.includes('ahmed'), 'ولازم التوقيع')
+})
+
+await testAsync('/hello من غير pushName — مبيطبعش null', async () => {
+    const sock = makeSock()
+    await handleMessage({ ...makeCtx(sock), msg: textMsg('/hello') })
+    const caption = sock.sent[0]?.content?.caption || ''
+    assert.ok(!caption.includes('null'), 'مينفعش null')
+    assert.ok(!caption.includes('undefined'), 'مينفعش undefined')
+    assert.ok(caption.includes('ahmed'), 'لازم التوقيع برضه')
 })
 
 /* ================================================================== */
@@ -477,6 +585,112 @@ await testAsync('ping من غير سلاش → يرد', async () => {
     const sock = makeSock()
     const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('ping') })
     assert.strictEqual(r.handled, true)
+})
+
+/* ---------- 🎵 SOUND STICKER FIELDS ---------- */
+console.log('\n📄 حقول الستيكر الصوتي (إصلاح "تعذر تشغيل صوت الملصق"):')
+
+test('inspectWebp: بيرفض بافر فاضي', () => {
+    const r = inspectWebp(Buffer.alloc(0))
+    assert.strictEqual(r.isAnimated, false)
+})
+
+test('inspectWebp: بيرفض ملف مش WebP', () => {
+    const r = inspectWebp(Buffer.from('NOT A WEBP FILE AT ALL'))
+    assert.strictEqual(r.isAnimated, false)
+})
+
+test('inspectWebp: بيكتشف WebP أنيميشن حقيقي', () => {
+    // نبني WebP مصغر: RIFF + WEBP + VP8X + ANIM + ANMF
+    const parts = []
+    const vp8x = Buffer.alloc(18)
+    vp8x.write('VP8X', 0, 'ascii')
+    vp8x.writeUIntLE(511, 12, 3)  // width - 1
+    vp8x.writeUIntLE(511, 15, 3)  // height - 1
+    parts.push(vp8x)
+
+    const anim = Buffer.alloc(14); anim.write('ANIM', 0, 'ascii'); parts.push(anim)
+
+    const anmf = Buffer.alloc(24); anmf.write('ANMF', 0, 'ascii'); anmf.writeUInt32LE(5000, 4); parts.push(anmf)
+
+    const body = Buffer.concat(parts)
+    const riffHeader = Buffer.alloc(12)
+    riffHeader.write('RIFF', 0, 'ascii')
+    riffHeader.writeUInt32LE(body.length + 4, 4)
+    riffHeader.write('WEBP', 8, 'ascii')
+
+    const webp = Buffer.concat([riffHeader, body])
+    const r = inspectWebp(webp)
+
+    assert.strictEqual(r.isAnimated, true, 'لازم يكتشف ANIM')
+    assert.strictEqual(r.width, 512, 'لازم يقرأ العرض')
+    assert.strictEqual(r.height, 512, 'لازم يقرأ الطول')
+    assert.ok(r.firstFrameLength > 0, 'لازم يقرأ طول أول إطار')
+})
+
+test('inspectWebp: ستيكر ثابت مش أنيميشن', () => {
+    const parts = []
+    const vp8x = Buffer.alloc(18); vp8x.write('VP8X', 0, 'ascii')
+    vp8x.writeUIntLE(511, 12, 3); vp8x.writeUIntLE(511, 15, 3)
+    parts.push(vp8x)
+    const body = Buffer.concat(parts)
+    const riffHeader = Buffer.alloc(12)
+    riffHeader.write('RIFF', 0, 'ascii'); riffHeader.writeUInt32LE(body.length + 4, 4); riffHeader.write('WEBP', 8, 'ascii')
+    const r = inspectWebp(Buffer.concat([riffHeader, body]))
+    assert.strictEqual(r.isAnimated, false)
+    assert.strictEqual(r.width, 512)
+})
+
+/* ---------- 👋 WELCOME WITH USER NAME ---------- */
+console.log('\n📄 رسالة الترحيب باسم المستخدم:')
+
+test('الترحيب فيه اسم المستخدم', () => {
+    const t = buildHelloText('/', 'محمد', 10)
+    assert.ok(t.includes('محمد'), 'لازم يكون فيه اسم المستخدم')
+    assert.ok(t.includes('البوت الخاص بـ'), 'لازم يكون فيه ذكر البوت الخاص بـ')
+    assert.ok(t.includes('ahmed'), 'لازم يكون فيه ahmed')
+    assert.ok(t.includes('🔥'), 'لازم يكون فيه 🔥')
+})
+
+test('الترحيب من غير اسم — برضه فيه ahmed 🔥', () => {
+    const t = buildHelloText('/', null, 10)
+    assert.ok(!t.includes('null'), 'مينفعش يطبع null')
+    assert.ok(t.includes('البوت الخاص بـ *ahmed* 🔥'))
+})
+
+test('resolveUserName: بياخد pushName', () => {
+    const msg = { pushName: 'Ahmed Mohamed', key: { remoteJid: 'x@s.whatsapp.net' } }
+    assert.strictEqual(resolveUserName(msg), 'Ahmed', 'بياخد أول كلمة')
+})
+
+test('resolveUserName: من الكونتاكت', () => {
+    const msg = { key: { remoteJid: '201234@s.whatsapp.net' } }
+    const contacts = new Map([['201234@s.whatsapp.net', { name: 'Sara Ali' }]])
+    assert.strictEqual(resolveUserName(msg, contacts), 'Sara')
+})
+
+test('resolveUserName: مفيش اسم → null', () => {
+    const msg = { key: { remoteJid: '201234@s.whatsapp.net' } }
+    assert.strictEqual(resolveUserName(msg, new Map()), null)
+})
+
+await testAsync('/hello بيبعت الاسم في الرسالة', async () => {
+    const sock = makeSock()
+    const msg = textMsg('/hello')
+    msg.pushName = 'Kareem'
+    await handleMessage({ ...makeCtx(sock), msg })
+    const caption = sock.sent[0]?.content?.caption || ''
+    assert.ok(caption.includes('Kareem'), 'الرسالة لازم فيها الاسم')
+    assert.ok(caption.includes('ahmed'), 'ولازم التوقيع')
+})
+
+await testAsync('/hello من غير pushName — مبيطبعش null', async () => {
+    const sock = makeSock()
+    await handleMessage({ ...makeCtx(sock), msg: textMsg('/hello') })
+    const caption = sock.sent[0]?.content?.caption || ''
+    assert.ok(!caption.includes('null'), 'مينفعش null')
+    assert.ok(!caption.includes('undefined'), 'مينفعش undefined')
+    assert.ok(caption.includes('ahmed'), 'لازم التوقيع برضه')
 })
 
 /* ================================================================== */

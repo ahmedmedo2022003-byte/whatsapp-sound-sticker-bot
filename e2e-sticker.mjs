@@ -96,6 +96,70 @@ const normal = proto.Message.encode({ stickerMessage: { url:'x', fileSha256: Buf
 t('ستيكر عادي مش متأثر بالـpatch', !normal.includes(tag134), `(${normal.length} bytes)`)
 
 console.log('\n══════════════════════════════════════════════════')
-console.log(`  النتيجة: ✅ ${pass} نجح   ❌ ${fail} فشل`)
+console.log(`  الجزء 1: ✅ ${pass} نجح   ❌ ${fail} فشل`)
+console.log('══════════════════════════════════════════════════')
+
+/* ------------------------------------------------------------------ */
+/*  إصلاحات v1.5: حقول الستيكر + الصوت + الترميز                      */
+/* ------------------------------------------------------------------ */
+console.log('\n══════════════════════════════════════════════════')
+console.log('  🔧 تفحيص sendNativeSoundSticker (v1.5)')
 console.log('══════════════════════════════════════════════════\n')
-process.exit(fail > 0 ? 1 : 0)
+
+let p2 = 0, f2 = 0
+const t2 = (n, ok, extra='') => { ok ? (p2++, console.log(`  ✅ ${n} ${extra}`)) : (f2++, console.log(`  ❌ ${n} ${extra}`)) }
+
+const { sendNativeSoundSticker, inspectWebp } = ss
+const { proto: proto2 } = await import('baileys')
+
+// اعمل ستيكر من جديد
+const { execFile: ef2 } = await import('node:child_process')
+const { promisify: pf2 } = await import('node:util')
+const run2 = pf2(ef2)
+const ffp = (await import('ffmpeg-static')).default
+await run2(ffp, ['-hide_banner','-loglevel','error','-y','-i','/tmp/v.mp4','-t','6','-an',
+  '-vf','fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1',
+  '-c:v','libwebp','-lossless','0','-q:v','55','-compression_level','6','-loop','0','-vsync','0','/tmp/ss2.webp'])
+await run2(ffp, ['-hide_banner','-loglevel','error','-y','-i','/tmp/v.mp4','-t','6',
+  '-map','0:a:0','-vn','-c:a','libopus','-b:a','32k','-ac','1','-ar','48000','-application','audio','-f','ogg','/tmp/ss2.ogg'])
+
+const stickerB = await fs.readFile('/tmp/ss2.webp')
+const audioB = await fs.readFile('/tmp/ss2.ogg')
+
+// === اختبار كامل ===
+let upN = 0
+const captured = []
+const sock = {
+  user: { id: '201:1@s.whatsapp.net' },
+  waUploadToServer: async () => {
+    const k = ++upN
+    return { url: `https://mmg.whatsapp.net/v/x${k}`, directPath: `/v/x${k}`,
+             mediaKey: Buffer.alloc(32, k), fileEncSha256: Buffer.alloc(32, k+10), fileSha256: Buffer.alloc(32, k+20) }
+  },
+  updateMediaMessage: async () => {},
+  relayMessage: async (jid, message) => {
+    captured.push(proto2.Message.encode(message).finish())
+    return 'ID'
+  }
+}
+
+await sendNativeSoundSticker(sock, 'test@s.whatsapp.net', stickerB, audioB, { seconds: 6 })
+const enc = captured[0]
+
+t2('sendNativeSoundSticker بيشتغل', captured.length === 1)
+t2('field 134 (audioStickerMessage) موجود', enc.includes(Buffer.from([0xB2, 0x08])))
+t2('صوت Ogg/Opus مدموج', enc.includes(Buffer.from('audio/ogg')))
+t2('ستيكر image/webp مدموج', enc.includes(Buffer.from('image/webp')))
+t2('isAnimated = true مدموج', enc.includes(Buffer.from([0x68, 0x01])), '(field 13)')
+t2('حجم الرسالة معقول', enc.length > 100 && enc.length < 5000, `(${enc.length} bytes)`)
+
+const info2 = inspectWebp(stickerB)
+t2('inspectWebp: أنيميشن', info2.isAnimated === true)
+t2('inspectWebp: 512×512', info2.width === 512 && info2.height === 512)
+t2('inspectWebp: firstFrameLength', info2.firstFrameLength > 0, `(${info2.firstFrameLength})`)
+
+console.log('\n══════════════════════════════════════════════════')
+console.log(`  الجزء 2: ✅ ${p2} نجح   ❌ ${f2} فشل`)
+console.log('══════════════════════════════════════════════════')
+console.log(`\n  🏁 الإجمالي: ✅ ${pass + p2} نجح   ❌ ${fail + f2} فشل\n`)
+process.exit((fail + f2) > 0 ? 1 : 0)
