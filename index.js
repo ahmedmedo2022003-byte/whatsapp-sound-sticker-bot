@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.8.0
+ *  WhatsApp Sound Sticker Bot  v2.8.1
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -149,6 +149,7 @@ ${'#'.repeat(52)}
 let wasConnected = false
 let pairingAttempts = 0
 let reconnectTimer = null
+let conflictCount = 0
 
 async function start(phoneArg) {
     fs.mkdirSync(SESSION_DIR, { recursive: true })
@@ -223,6 +224,8 @@ ${line}
 ${line}
 `)
 
+            conflictCount = 0   // اتصال ناجح = صفر عداد الصراع
+
             if (process.env.NOTIFY_SELF === 'true' && me !== 'unknown') {
                 sock.sendMessage(me, {
                     text: `✅ البوت اشتغل!\n\nجرّب:\n/hello\n/menu\n/ping\n\nوبعدين ابعت فيديو فيه صوت واكتب /ahmed`
@@ -262,6 +265,40 @@ ${line}
                 console.log('    New pairing code in 5s...  >>> ONLY THE NEWEST CODE WORKS <<<\n')
                 clearTimeout(reconnectTimer)
                 reconnectTimer = setTimeout(() => start(phone), 5000)
+                return
+            }
+
+            /* ══════════════════════════════════════════════════════
+             * 🔴 440 = «تم استبدال الرابط» (conflict/replaced)
+             *
+             * ده بيحصل لما نفس رقم واتساب يتصل من مكانين بنفس الـsession.
+             * أشهر سبب: نسختين من البوت شغالين (واحدة في Termux
+             * وواحدة في Cloud Shell) — كل واحدة بتطرد التانية.
+             *
+             * الإصلاح: نستنى مدة أطول (مش 3 ثواني) عشان نكسر دورة
+             * الطرد المتواصلة، ونوضح للمستخدم السبب.
+             * ══════════════════════════════════════════════════════ */
+            const isReplaced = statusCode === 440 || statusCode === 401
+
+            if (isReplaced) {
+                conflictCount++
+                const waitMs = Math.min(30_000, 5_000 * conflictCount)
+                console.log(`
+${line}
+  🔴 CONNECTION CONFLICT (status ${statusCode})
+${line}
+  WhatsApp says another client is using the SAME session.
+
+  Most likely: the bot is running in TWO places at once
+  (e.g. Termux on your phone AND Cloud Shell).
+
+  ⚠️  Only ONE instance can run at a time. Stop the other one.
+
+  Retrying in ${Math.round(waitMs / 1000)}s (attempt ${conflictCount})...
+${line}
+`)
+                clearTimeout(reconnectTimer)
+                reconnectTimer = setTimeout(() => start(phone), waitMs)
                 return
             }
 
@@ -409,7 +446,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.8.0',
+                version: '2.8.1',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -443,7 +480,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.8.0
+  🎬 WhatsApp Sound Sticker Bot  v2.8.1
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
@@ -451,6 +488,64 @@ ${line}`)
 
 process.on('uncaughtException', (e) => logger.error(e, 'uncaughtException'))
 process.on('unhandledRejection', (e) => logger.error(e, 'unhandledRejection'))
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🚨 كاشف النسخة المكررة — بيمنع مشكلة 440 من أصلها
+ *
+ * لو شغّلت البوت مرتين (Termux + Cloud Shell، أو نسختين على نفس
+ * الجهاز) الاتنين بيتخانقوا على نفس الـsession وواتساب بيطردهم
+ * واحد ورا التاني للأبد.
+ *
+ * الحل: ملف قفل (lock) بيتكتب فيه PID العملية. لو النسخة الجديدة
+ * لقت قفل شغال، بترفض تشتغل وبتقول للمستخدم يوقف التانية.
+ * ══════════════════════════════════════════════════════════════════ */
+const LOCK_FILE = path.join(SESSION_DIR, '..', '.bot.lock')
+
+function readLock() {
+    try {
+        const txt = fs.readFileSync(LOCK_FILE, 'utf8').trim()
+        return txt ? Number(txt) : null
+    } catch { return null }
+}
+
+function isAlive(pid) {
+    if (!pid) return false
+    try { process.kill(pid, 0); return true } catch { return false }
+}
+
+function acquireLock() {
+    const holder = readLock()
+    if (holder && holder !== process.pid && isAlive(holder)) {
+        console.log(`
+${line}
+  🚨 البوت شغّال بالفعل في عملية تانية (PID ${holder})
+${line}
+  لو شغّلت نسختين بنفس الـsession، واتساب هيطردهم الاتنين
+  كل شوية (status 440) — البوت مش هيشتغل خالص.
+
+  أوقف النسخة التانية الأول:
+    • Termux       : اضغط Ctrl+C في التيرمينال
+    • Cloud Shell  : اضغط Ctrl+C أو اقفل التاب
+
+  أو لو متأكد إنها مش شغالة فعلاً:
+    rm -f ${LOCK_FILE}
+${line}
+`)
+        process.exit(1)
+    }
+    try { fs.writeFileSync(LOCK_FILE, String(process.pid)) } catch { }
+}
+
+function releaseLock() {
+    try {
+        if (readLock() === process.pid) fs.unlinkSync(LOCK_FILE)
+    } catch { }
+}
+
+acquireLock()
+process.on('exit', releaseLock)
+process.on('SIGINT', () => { releaseLock(); process.exit(0) })
+process.on('SIGTERM', () => { releaseLock(); process.exit(0) })
 
 /* FFmpeg check */
 try {
