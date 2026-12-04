@@ -1831,3 +1831,44 @@ test('🔬 ملف المسبار اسمه فريد (ممنوع تداخل)', asy
     assert.ok(probeBlock.includes('Date.now()') && probeBlock.includes('Math.random'),
         'اسم الملف لازم يكون فريد وإلا الترميز المتوازي بيتداخل')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * ♾️ التشغيل المستمر — البوت لازم يرجع لوحده
+ *
+ * المستخدم: «البوت بيوقف ويدخل في حالة خمول».
+ * جزء منه Cloud Shell (مش في إيدنا)، وجزء منه باچ حقيقي في
+ * run-forever.sh: كان "node index.js | tee -a log &" فـ$! بيدّي PID
+ * الـtee، و wait بيرجّع كود الـtee (دايمًا 0) مش كود node.
+ * النتيجة: البوت يموت والسكريبت يفتكره خروج متعمد ومش يرجّعه.
+ * ══════════════════════════════════════════════════════════════════ */
+test('♾️ run-forever.sh موجود وصالح', async () => {
+    const fsMod = await import('node:fs/promises')
+    const st = await fsMod.stat('./run-forever.sh')
+    assert.ok(st.size > 1000, 'السكريبت موجود')
+
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    await promisify(execFile)('bash', ['-n', 'run-forever.sh'])
+})
+
+test('♾️ run-forever مفيهوش باچ الـtee', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./run-forever.sh', 'utf8')
+    assert.ok(!/node index\.js[^\n]*\|\s*tee/.test(src),
+        'ممنوع "node index.js | tee" — بيخلي $! يبقى PID الـtee مش البوت')
+    assert.ok(src.includes('node index.js >>'), 'لازم التوجيه لملف مش pipe')
+})
+
+test('♾️ run-forever بينضف القفل الميت', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./run-forever.sh', 'utf8')
+    assert.ok(src.includes('نظفت قفل قديم'), 'لازم ينضف .bot.lock لو العملية ماتت')
+})
+
+test('♾️ test-cloudshell بيستخدم run-forever', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./test-cloudshell.sh', 'utf8')
+    assert.ok(src.includes('exec ./run-forever.sh'),
+        'لازم يستخدم التشغيل المستمر بدل node مباشرة')
+})
