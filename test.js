@@ -7,7 +7,7 @@
 
 import assert from 'node:assert'
 import { handleMessage, extractText, isSelfChat, normalizeText, detectCommand } from './lib/handler.js'
-import { inspectWebp } from './lib/soundSticker.js'
+import { inspectWebp, computeStreamingSidecar } from './lib/soundSticker.js'
 import { buildHelloText, resolveUserName } from './lib/hello.js'
 
 let passed = 0
@@ -299,6 +299,60 @@ test('مفيش makeWaveform في الكود — بنعتمد على Baileys', as
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
     assert.ok(!src.includes('function makeWaveform'), 'makeWaveform لازم تتشال')
     assert.ok(!src.includes('Buffer.alloc(bars, 0x40)'), 'الحشو الثابت لازم يتشال')
+})
+
+/* ---------- 🎵 streamingSidecar + two-pass audio ---------- */
+console.log('\n📄 إصلاحات "تعذر تشغيل صوت الملصق" (v1.9):')
+
+test('computeStreamingSidecar: 10 بايت لكل بلوك 64KB', () => {
+    const key = Buffer.alloc(32, 1)
+    // ملف 200KB = 4 بلوكات تقريباً (200000/65536 = 3.05 → 4)
+    const enc = Buffer.alloc(200000, 2)
+    const sc = computeStreamingSidecar(key, 'audio', enc)
+    assert.ok(sc, 'لازم يرجّع buffer')
+    assert.ok(sc.length >= 30 && sc.length <= 40, `الطول ${sc.length} خارج المتوقع`)
+})
+
+test('computeStreamingSidecar: ملف صغير = بلوك واحد', () => {
+    const key = Buffer.alloc(32, 1)
+    const enc = Buffer.alloc(1000, 2)
+    const sc = computeStreamingSidecar(key, 'audio', enc)
+    assert.strictEqual(sc.length, 10, 'بلوك واحد = 10 بايت')
+})
+
+test('computeStreamingSidecar: مفاتيح مختلفة → sidecar مختلف', () => {
+    const enc = Buffer.alloc(5000, 2)
+    const a = computeStreamingSidecar(Buffer.alloc(32, 1), 'audio', enc)
+    const b = computeStreamingSidecar(Buffer.alloc(32, 9), 'audio', enc)
+    assert.notDeepStrictEqual(a, b, 'لازم يختلفوا')
+})
+
+test('computeStreamingSidecar: نفس المدخلات = نفس الناتج', () => {
+    const key = Buffer.alloc(32, 3)
+    const enc = Buffer.alloc(5000, 4)
+    const a = computeStreamingSidecar(key, 'audio', enc)
+    const b = computeStreamingSidecar(key, 'audio', enc)
+    assert.deepStrictEqual(a, b, 'لازم يكون deterministic')
+})
+
+test('كود الصوت: two-pass encoding موجود', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('audio-pass1.ogg'), 'المرحلة الأولى موجودة')
+    assert.ok(src.includes('two-pass') || src.includes('مرحلتين'), 'التعليق موجود')
+    // تأكد من أن المرحلة الأولى ستيريو 64k
+    assert.ok(src.includes("'-b:a', '64k'"), 'المرحلة 1: 64k')
+    assert.ok(src.includes("'-ac', '2'"), 'المرحلة 1: ستيريو')
+    // والثانية مونو 32k
+    assert.ok(src.includes("'-b:a', '32k'"), 'المرحلة 2: 32k')
+    assert.ok(src.includes("'-ac', '1'"), 'المرحلة 2: مونو')
+})
+
+test('streamingSidecar متضاف في الرسالة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('audioMessage.streamingSidecar'), 'متضاف')
+    assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
 })
 
 /* ================================================================== */
@@ -743,6 +797,60 @@ test('مفيش makeWaveform في الكود — بنعتمد على Baileys', as
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
     assert.ok(!src.includes('function makeWaveform'), 'makeWaveform لازم تتشال')
     assert.ok(!src.includes('Buffer.alloc(bars, 0x40)'), 'الحشو الثابت لازم يتشال')
+})
+
+/* ---------- 🎵 streamingSidecar + two-pass audio ---------- */
+console.log('\n📄 إصلاحات "تعذر تشغيل صوت الملصق" (v1.9):')
+
+test('computeStreamingSidecar: 10 بايت لكل بلوك 64KB', () => {
+    const key = Buffer.alloc(32, 1)
+    // ملف 200KB = 4 بلوكات تقريباً (200000/65536 = 3.05 → 4)
+    const enc = Buffer.alloc(200000, 2)
+    const sc = computeStreamingSidecar(key, 'audio', enc)
+    assert.ok(sc, 'لازم يرجّع buffer')
+    assert.ok(sc.length >= 30 && sc.length <= 40, `الطول ${sc.length} خارج المتوقع`)
+})
+
+test('computeStreamingSidecar: ملف صغير = بلوك واحد', () => {
+    const key = Buffer.alloc(32, 1)
+    const enc = Buffer.alloc(1000, 2)
+    const sc = computeStreamingSidecar(key, 'audio', enc)
+    assert.strictEqual(sc.length, 10, 'بلوك واحد = 10 بايت')
+})
+
+test('computeStreamingSidecar: مفاتيح مختلفة → sidecar مختلف', () => {
+    const enc = Buffer.alloc(5000, 2)
+    const a = computeStreamingSidecar(Buffer.alloc(32, 1), 'audio', enc)
+    const b = computeStreamingSidecar(Buffer.alloc(32, 9), 'audio', enc)
+    assert.notDeepStrictEqual(a, b, 'لازم يختلفوا')
+})
+
+test('computeStreamingSidecar: نفس المدخلات = نفس الناتج', () => {
+    const key = Buffer.alloc(32, 3)
+    const enc = Buffer.alloc(5000, 4)
+    const a = computeStreamingSidecar(key, 'audio', enc)
+    const b = computeStreamingSidecar(key, 'audio', enc)
+    assert.deepStrictEqual(a, b, 'لازم يكون deterministic')
+})
+
+test('كود الصوت: two-pass encoding موجود', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('audio-pass1.ogg'), 'المرحلة الأولى موجودة')
+    assert.ok(src.includes('two-pass') || src.includes('مرحلتين'), 'التعليق موجود')
+    // تأكد من أن المرحلة الأولى ستيريو 64k
+    assert.ok(src.includes("'-b:a', '64k'"), 'المرحلة 1: 64k')
+    assert.ok(src.includes("'-ac', '2'"), 'المرحلة 1: ستيريو')
+    // والثانية مونو 32k
+    assert.ok(src.includes("'-b:a', '32k'"), 'المرحلة 2: 32k')
+    assert.ok(src.includes("'-ac', '1'"), 'المرحلة 2: مونو')
+})
+
+test('streamingSidecar متضاف في الرسالة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('audioMessage.streamingSidecar'), 'متضاف')
+    assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
 })
 
 /* ================================================================== */
