@@ -426,21 +426,25 @@ test('MENU فيه /make مش /ahmed', async () => {
 /* ---------- ⚡ تحسينات السيرفر ---------- */
 console.log('\n⚡ تحسينات السيرفر:')
 
-test('getEncoderStats بيرجع إحصاءات', async () => {
+test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
-    assert.ok(typeof st.activeJobs === 'number')
+    assert.ok(typeof st.active === 'number', 'active')
+    assert.ok(typeof st.queued === 'number', 'queued')
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
+    assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
     assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
 })
 
-test('concurrency بيحد المعالجة المتوازية', async () => {
+test('concurrency بيحد المعالجة المتوازية (طابور عادل)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('acquireSlot'), 'فيه تحديد توازي')
-    assert.ok(src.includes('releaseSlot'), 'وبيفك القفل')
-    assert.ok(src.includes('CONCURRENCY'), 'متغير بيئة')
+    assert.ok(src.includes('FairQueue'), 'بيستخدم الطابور العادل')
+    assert.ok(src.includes('queue.push'), 'وبيدخل منه')
+    assert.ok(src.includes('CONCURRENCY'), 'concurrency من البيئة')
+    assert.ok(src.includes('PER_USER'), 'perUser من البيئة')
+    assert.ok(src.includes('MAX_QUEUE'), 'maxQueue من البيئة')
 })
 
 test('cache بيشتغل على نفس الفيديو', async () => {
@@ -466,6 +470,189 @@ test('health server في index.js', async () => {
     assert.ok(src.includes('/health'), 'endpoint')
     assert.ok(src.includes('HEALTH_PORT'), 'متغير بيئة')
     assert.ok(src.includes('getEncoderStats'), 'بيعرض الإحصاءات')
+})
+
+/* ---------- ⚖️ الطابور العادل — دعم مستخدمين كتير ---------- */
+console.log('\n⚖️ دعم عدد كبير من المستخدمين (Fair Queue):')
+
+await testAsync('العدالة: التبادل بين المستخدمين (round-robin)', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, perUser: 1 })
+    const order = []
+    const jobs = []
+    for (const u of ['A','B','C']) {
+        for (let i = 1; i <= 2; i++) {
+            jobs.push(q.push(u, async () => {
+                await new Promise(r => setTimeout(r, 10))
+                order.push(`${u}${i}`)
+            }))
+        }
+    }
+    await Promise.all(jobs)
+    assert.deepStrictEqual(
+        order.slice(0, 3),
+        ['A1','B1','C1'],
+        'لازم A B C قبل أي دور تاني — الترتيب الفعلي: ' + order.join(',')
+    )
+})
+
+await testAsync('concurrency: مفيش أكتر من N شغالين مع بعض', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 3, perUser: 1 })
+    let running = 0, max = 0
+    const jobs = []
+    for (let u = 0; u < 10; u++) {
+        jobs.push(q.push('u'+u, async () => {
+            running++; max = Math.max(max, running)
+            await new Promise(r => setTimeout(r, 15))
+            running--
+        }))
+    }
+    await Promise.all(jobs)
+    assert.ok(max <= 3, `أقصى عمليات متزامنة ${max} > 3`)
+    assert.strictEqual(max, 3, 'لازم يستغل الـ3 كاملين')
+})
+
+await testAsync('perUser: مستخدم واحد ميعملش أكتر من N في نفس الوقت', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 4, perUser: 1 })
+    let aRunning = 0, aMax = 0
+    const jobs = []
+    for (let i = 0; i < 5; i++) {
+        jobs.push(q.push('A', async () => {
+            aRunning++; aMax = Math.max(aMax, aRunning)
+            await new Promise(r => setTimeout(r, 10))
+            aRunning--
+        }))
+    }
+    await Promise.all(jobs)
+    assert.strictEqual(aMax, 1, 'المستخدم A شغّل أكتر من perUser')
+})
+
+await testAsync('الطابور مليان → رفض فوري برسالة ودّية', async () => {
+    const { FairQueue, isQueueError } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, maxQueue: 2 })
+    const blocker = q.push('X', () => new Promise(r => setTimeout(r, 60)))
+    const queued = [
+        q.push('Y1', () => new Promise(r => setTimeout(r, 5))).catch(e => e),
+        q.push('Y2', () => new Promise(r => setTimeout(r, 5))).catch(e => e)
+    ]
+    const rej = await q.push('Z', () => Promise.resolve()).catch(e => e)
+    assert.ok(isQueueError(rej), 'لازم يترفض')
+    assert.ok(rej.message.includes('مشغول'), 'رسالة عربية واضحة')
+    await Promise.all([blocker, ...queued])
+})
+
+await testAsync('timeout: الانتظار الطويل بيقطع بخطأ مفهوم', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, timeoutMs: 80 })
+    const blocker = q.push('X', () => new Promise(r => setTimeout(r, 250)))
+    const timed = await q.push('Y', () => Promise.resolve('ok')).catch(e => e)
+    assert.strictEqual(timed?.code, 'QUEUE_TIMEOUT', 'لازم timeout')
+    await blocker.catch(() => { })
+})
+
+await testAsync('خطأ في مهمة مبيوقفش الطابور', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1 })
+    const a = q.push('A', async () => { throw new Error('boom') }).catch(e => 'e:' + e.message)
+    const b = q.push('B', async () => 'fine')
+    assert.strictEqual(await a, 'e:boom')
+    assert.strictEqual(await b, 'fine')
+})
+
+await testAsync('إحصاءات الطابور دقيقة', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 2 })
+    await Promise.all([
+        q.push('A', () => Promise.resolve()),
+        q.push('B', () => Promise.resolve()),
+        q.push('C', () => Promise.reject(new Error('x'))).catch(() => { })
+    ])
+    const st = q.getEncoderStats()
+    assert.strictEqual(st.done, 2)
+    assert.strictEqual(st.failed, 1)
+    assert.strictEqual(st.uniqueUsers, 3)
+    assert.strictEqual(st.active, 0)
+    assert.strictEqual(st.queued, 0)
+})
+
+await testAsync('حمل: 60 مستخدم في نفس اللحظة', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 5, perUser: 1, maxQueue: 200 })
+    const jobs = []
+    for (let u = 0; u < 60; u++) {
+        jobs.push(q.push('user' + u, () => new Promise(r => setTimeout(r, 3))))
+    }
+    await Promise.all(jobs)
+    const st = q.getEncoderStats()
+    assert.strictEqual(st.done, 60, 'كل الطلبات خلصت')
+    assert.ok(st.peakActive <= 5, 'peakActive تعدى الحد')
+    assert.strictEqual(st.rejected, 0, 'مفيش رفض')
+})
+
+test('videoToSoundSticker بيعدي من الطابور بمفتاح المستخدم', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('queue.push(jid'), 'المفتاح = jid المستخدم')
+    assert.ok(src.includes('isQueueError'), 'بيصدّر التحقق من أخطاء الطابور')
+})
+
+test('handler بيرد على أخطاء الطابور برسالة مختلفة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/handler.js', 'utf8')
+    assert.ok(src.includes('isQueueError'), 'بيستورد التحقق')
+    assert.ok(src.includes("react: { text: '⏳'"), 'تفاعل انتظار')
+})
+
+test('🔴 أسماء ملفات فريدة لكل ترميز (منع التداخل)', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    // كان باج: أسماء ثابتة sound-sticker.webp/ogg + audio-pass1.ogg
+    // → مستخدمين متوازيين بيكتبوا فوق بعض
+    assert.ok(!src.includes("path.join(workDir, 'sound-sticker.webp')"), 'اسم ثابت قديم اتشال')
+    assert.ok(!src.includes("path.join(workDir, 'audio-pass1.ogg')"), 'اسم pass1 الثابت اتشال')
+    assert.ok(src.includes('sound-sticker-${uniq}.webp'), 'اسم فريد للستيكر')
+    assert.ok(src.includes('sound-sticker-${uniq}.ogg'), 'اسم فريد للصوت')
+    assert.ok(src.includes('${uniq}-audio-pass1.ogg'), 'اسم فريد لـpass1')
+    assert.ok(src.includes('crypto.randomBytes(4)'), 'البادئة فيها عشوائية')
+})
+
+await testAsync('🔴 4 ترميزات متوازية لنفس الفيديو → مخرجات متطابقة', async () => {
+    const { encodeStickerAndAudio, inspectWebp } = await import('./lib/soundSticker.js')
+    const fs = await import('node:fs/promises')
+
+    // نحتاج فيديو — نولّده لو مش موجود
+    const src = '/tmp/sticker-test-input.mp4'
+    try { await fs.access(src) } catch {
+        const { execFile } = await import('node:child_process')
+        const { promisify } = await import('node:util')
+        const run = promisify(execFile)
+        await run(
+            (await import('./lib/soundSticker.js')).FFMPEG_BIN,
+            ['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=320x320:rate=25:duration=2',
+             '-f','lavfi','-i','sine=frequency=500:duration=2','-c:v','libx264','-preset','ultrafast',
+             '-pix_fmt','yuv420p','-c:a','aac','-shortest', src]
+        )
+    }
+
+    const N = 4
+    const results = await Promise.all(
+        Array.from({ length: N }, () => encodeStickerAndAudio(src, '/tmp', 2))
+    )
+
+    const stickerSizes = results.map(r => r.stickerBuffer.length)
+    const audioSizes = results.map(r => r.audioBuffer.length)
+
+    assert.strictEqual(new Set(stickerSizes).size, 1,
+        'أحجام الستيكر مختلفة = تداخل بين المهام: ' + stickerSizes.join(','))
+    assert.strictEqual(new Set(audioSizes).size, 1,
+        'أحجام الصوت مختلفة = تداخل بين المهام: ' + audioSizes.join(','))
+
+    for (const r of results) {
+        assert.ok(inspectWebp(r.stickerBuffer).isAnimated, 'ستيكر سليم')
+        assert.strictEqual(r.audioBuffer.toString('ascii', 0, 4), 'OggS', 'صوت Ogg')
+    }
 })
 
 /* ================================================================== */
@@ -1037,21 +1224,25 @@ test('MENU فيه /make مش /ahmed', async () => {
 /* ---------- ⚡ تحسينات السيرفر ---------- */
 console.log('\n⚡ تحسينات السيرفر:')
 
-test('getEncoderStats بيرجع إحصاءات', async () => {
+test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
-    assert.ok(typeof st.activeJobs === 'number')
+    assert.ok(typeof st.active === 'number', 'active')
+    assert.ok(typeof st.queued === 'number', 'queued')
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
+    assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
     assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
 })
 
-test('concurrency بيحد المعالجة المتوازية', async () => {
+test('concurrency بيحد المعالجة المتوازية (طابور عادل)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('acquireSlot'), 'فيه تحديد توازي')
-    assert.ok(src.includes('releaseSlot'), 'وبيفك القفل')
-    assert.ok(src.includes('CONCURRENCY'), 'متغير بيئة')
+    assert.ok(src.includes('FairQueue'), 'بيستخدم الطابور العادل')
+    assert.ok(src.includes('queue.push'), 'وبيدخل منه')
+    assert.ok(src.includes('CONCURRENCY'), 'concurrency من البيئة')
+    assert.ok(src.includes('PER_USER'), 'perUser من البيئة')
+    assert.ok(src.includes('MAX_QUEUE'), 'maxQueue من البيئة')
 })
 
 test('cache بيشتغل على نفس الفيديو', async () => {
@@ -1077,6 +1268,189 @@ test('health server في index.js', async () => {
     assert.ok(src.includes('/health'), 'endpoint')
     assert.ok(src.includes('HEALTH_PORT'), 'متغير بيئة')
     assert.ok(src.includes('getEncoderStats'), 'بيعرض الإحصاءات')
+})
+
+/* ---------- ⚖️ الطابور العادل — دعم مستخدمين كتير ---------- */
+console.log('\n⚖️ دعم عدد كبير من المستخدمين (Fair Queue):')
+
+await testAsync('العدالة: التبادل بين المستخدمين (round-robin)', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, perUser: 1 })
+    const order = []
+    const jobs = []
+    for (const u of ['A','B','C']) {
+        for (let i = 1; i <= 2; i++) {
+            jobs.push(q.push(u, async () => {
+                await new Promise(r => setTimeout(r, 10))
+                order.push(`${u}${i}`)
+            }))
+        }
+    }
+    await Promise.all(jobs)
+    assert.deepStrictEqual(
+        order.slice(0, 3),
+        ['A1','B1','C1'],
+        'لازم A B C قبل أي دور تاني — الترتيب الفعلي: ' + order.join(',')
+    )
+})
+
+await testAsync('concurrency: مفيش أكتر من N شغالين مع بعض', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 3, perUser: 1 })
+    let running = 0, max = 0
+    const jobs = []
+    for (let u = 0; u < 10; u++) {
+        jobs.push(q.push('u'+u, async () => {
+            running++; max = Math.max(max, running)
+            await new Promise(r => setTimeout(r, 15))
+            running--
+        }))
+    }
+    await Promise.all(jobs)
+    assert.ok(max <= 3, `أقصى عمليات متزامنة ${max} > 3`)
+    assert.strictEqual(max, 3, 'لازم يستغل الـ3 كاملين')
+})
+
+await testAsync('perUser: مستخدم واحد ميعملش أكتر من N في نفس الوقت', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 4, perUser: 1 })
+    let aRunning = 0, aMax = 0
+    const jobs = []
+    for (let i = 0; i < 5; i++) {
+        jobs.push(q.push('A', async () => {
+            aRunning++; aMax = Math.max(aMax, aRunning)
+            await new Promise(r => setTimeout(r, 10))
+            aRunning--
+        }))
+    }
+    await Promise.all(jobs)
+    assert.strictEqual(aMax, 1, 'المستخدم A شغّل أكتر من perUser')
+})
+
+await testAsync('الطابور مليان → رفض فوري برسالة ودّية', async () => {
+    const { FairQueue, isQueueError } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, maxQueue: 2 })
+    const blocker = q.push('X', () => new Promise(r => setTimeout(r, 60)))
+    const queued = [
+        q.push('Y1', () => new Promise(r => setTimeout(r, 5))).catch(e => e),
+        q.push('Y2', () => new Promise(r => setTimeout(r, 5))).catch(e => e)
+    ]
+    const rej = await q.push('Z', () => Promise.resolve()).catch(e => e)
+    assert.ok(isQueueError(rej), 'لازم يترفض')
+    assert.ok(rej.message.includes('مشغول'), 'رسالة عربية واضحة')
+    await Promise.all([blocker, ...queued])
+})
+
+await testAsync('timeout: الانتظار الطويل بيقطع بخطأ مفهوم', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1, timeoutMs: 80 })
+    const blocker = q.push('X', () => new Promise(r => setTimeout(r, 250)))
+    const timed = await q.push('Y', () => Promise.resolve('ok')).catch(e => e)
+    assert.strictEqual(timed?.code, 'QUEUE_TIMEOUT', 'لازم timeout')
+    await blocker.catch(() => { })
+})
+
+await testAsync('خطأ في مهمة مبيوقفش الطابور', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 1 })
+    const a = q.push('A', async () => { throw new Error('boom') }).catch(e => 'e:' + e.message)
+    const b = q.push('B', async () => 'fine')
+    assert.strictEqual(await a, 'e:boom')
+    assert.strictEqual(await b, 'fine')
+})
+
+await testAsync('إحصاءات الطابور دقيقة', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 2 })
+    await Promise.all([
+        q.push('A', () => Promise.resolve()),
+        q.push('B', () => Promise.resolve()),
+        q.push('C', () => Promise.reject(new Error('x'))).catch(() => { })
+    ])
+    const st = q.getEncoderStats()
+    assert.strictEqual(st.done, 2)
+    assert.strictEqual(st.failed, 1)
+    assert.strictEqual(st.uniqueUsers, 3)
+    assert.strictEqual(st.active, 0)
+    assert.strictEqual(st.queued, 0)
+})
+
+await testAsync('حمل: 60 مستخدم في نفس اللحظة', async () => {
+    const { FairQueue } = await import('./lib/queue.js')
+    const q = new FairQueue({ concurrency: 5, perUser: 1, maxQueue: 200 })
+    const jobs = []
+    for (let u = 0; u < 60; u++) {
+        jobs.push(q.push('user' + u, () => new Promise(r => setTimeout(r, 3))))
+    }
+    await Promise.all(jobs)
+    const st = q.getEncoderStats()
+    assert.strictEqual(st.done, 60, 'كل الطلبات خلصت')
+    assert.ok(st.peakActive <= 5, 'peakActive تعدى الحد')
+    assert.strictEqual(st.rejected, 0, 'مفيش رفض')
+})
+
+test('videoToSoundSticker بيعدي من الطابور بمفتاح المستخدم', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('queue.push(jid'), 'المفتاح = jid المستخدم')
+    assert.ok(src.includes('isQueueError'), 'بيصدّر التحقق من أخطاء الطابور')
+})
+
+test('handler بيرد على أخطاء الطابور برسالة مختلفة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/handler.js', 'utf8')
+    assert.ok(src.includes('isQueueError'), 'بيستورد التحقق')
+    assert.ok(src.includes("react: { text: '⏳'"), 'تفاعل انتظار')
+})
+
+test('🔴 أسماء ملفات فريدة لكل ترميز (منع التداخل)', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    // كان باج: أسماء ثابتة sound-sticker.webp/ogg + audio-pass1.ogg
+    // → مستخدمين متوازيين بيكتبوا فوق بعض
+    assert.ok(!src.includes("path.join(workDir, 'sound-sticker.webp')"), 'اسم ثابت قديم اتشال')
+    assert.ok(!src.includes("path.join(workDir, 'audio-pass1.ogg')"), 'اسم pass1 الثابت اتشال')
+    assert.ok(src.includes('sound-sticker-${uniq}.webp'), 'اسم فريد للستيكر')
+    assert.ok(src.includes('sound-sticker-${uniq}.ogg'), 'اسم فريد للصوت')
+    assert.ok(src.includes('${uniq}-audio-pass1.ogg'), 'اسم فريد لـpass1')
+    assert.ok(src.includes('crypto.randomBytes(4)'), 'البادئة فيها عشوائية')
+})
+
+await testAsync('🔴 4 ترميزات متوازية لنفس الفيديو → مخرجات متطابقة', async () => {
+    const { encodeStickerAndAudio, inspectWebp } = await import('./lib/soundSticker.js')
+    const fs = await import('node:fs/promises')
+
+    // نحتاج فيديو — نولّده لو مش موجود
+    const src = '/tmp/sticker-test-input.mp4'
+    try { await fs.access(src) } catch {
+        const { execFile } = await import('node:child_process')
+        const { promisify } = await import('node:util')
+        const run = promisify(execFile)
+        await run(
+            (await import('./lib/soundSticker.js')).FFMPEG_BIN,
+            ['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=320x320:rate=25:duration=2',
+             '-f','lavfi','-i','sine=frequency=500:duration=2','-c:v','libx264','-preset','ultrafast',
+             '-pix_fmt','yuv420p','-c:a','aac','-shortest', src]
+        )
+    }
+
+    const N = 4
+    const results = await Promise.all(
+        Array.from({ length: N }, () => encodeStickerAndAudio(src, '/tmp', 2))
+    )
+
+    const stickerSizes = results.map(r => r.stickerBuffer.length)
+    const audioSizes = results.map(r => r.audioBuffer.length)
+
+    assert.strictEqual(new Set(stickerSizes).size, 1,
+        'أحجام الستيكر مختلفة = تداخل بين المهام: ' + stickerSizes.join(','))
+    assert.strictEqual(new Set(audioSizes).size, 1,
+        'أحجام الصوت مختلفة = تداخل بين المهام: ' + audioSizes.join(','))
+
+    for (const r of results) {
+        assert.ok(inspectWebp(r.stickerBuffer).isAnimated, 'ستيكر سليم')
+        assert.strictEqual(r.audioBuffer.toString('ascii', 0, 4), 'OggS', 'صوت Ogg')
+    }
 })
 
 /* ================================================================== */
