@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Session (بيانات تسجيل الدخول — سريّة جدًا، متعملهاش commit أبدًا)
+session/
+auth_info/
+auth_info_baileys/
+*.json.bak
+
+# Temp
+tmp/
+temp/
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
