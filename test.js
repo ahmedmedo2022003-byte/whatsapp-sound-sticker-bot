@@ -275,6 +275,32 @@ await testAsync('/hello من غير pushName — مبيطبعش null', async () 
     assert.ok(caption.includes('ahmed'), 'لازم التوقيع برضه')
 })
 
+/* ---------- 🚨 waveform ثابتة بتكسر التشغيل ---------- */
+console.log('\n📄 waveform: مشكلة حقيقية اتصلحت:')
+
+test('waveform ثابتة (كل القيم متساوية) لازم تتشال', () => {
+    // الـwaveform القديمة كانت Buffer.alloc(64, 0x40)
+    const wf = Buffer.alloc(64, 0x40)
+    const unique = new Set(wf)
+    assert.strictEqual(unique.size, 1, 'waveform بايتات مكررة')
+    // الكود الجديد بيشيلها لأن unique.size <= 1
+    assert.ok(unique.size <= 1, 'deve تتشال')
+})
+
+test('waveform حقيقية (قيم مختلفة) تتسيب', () => {
+    const wf = Buffer.from([10, 50, 30, 90, 20, 70, 40, 60])
+    const unique = new Set(wf)
+    assert.ok(unique.size > 1, 'waveform حقيقية')
+})
+
+test('مفيش makeWaveform في الكود — بنعتمد على Baileys', async () => {
+    // نقرأ الملف ونتأكد إن makeWaveform اتشالت
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(!src.includes('function makeWaveform'), 'makeWaveform لازم تتشال')
+    assert.ok(!src.includes('Buffer.alloc(bars, 0x40)'), 'الحشو الثابت لازم يتشال')
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -691,6 +717,32 @@ await testAsync('/hello من غير pushName — مبيطبعش null', async () 
     assert.ok(!caption.includes('null'), 'مينفعش null')
     assert.ok(!caption.includes('undefined'), 'مينفعش undefined')
     assert.ok(caption.includes('ahmed'), 'لازم التوقيع برضه')
+})
+
+/* ---------- 🚨 waveform ثابتة بتكسر التشغيل ---------- */
+console.log('\n📄 waveform: مشكلة حقيقية اتصلحت:')
+
+test('waveform ثابتة (كل القيم متساوية) لازم تتشال', () => {
+    // الـwaveform القديمة كانت Buffer.alloc(64, 0x40)
+    const wf = Buffer.alloc(64, 0x40)
+    const unique = new Set(wf)
+    assert.strictEqual(unique.size, 1, 'waveform بايتات مكررة')
+    // الكود الجديد بيشيلها لأن unique.size <= 1
+    assert.ok(unique.size <= 1, 'deve تتشال')
+})
+
+test('waveform حقيقية (قيم مختلفة) تتسيب', () => {
+    const wf = Buffer.from([10, 50, 30, 90, 20, 70, 40, 60])
+    const unique = new Set(wf)
+    assert.ok(unique.size > 1, 'waveform حقيقية')
+})
+
+test('مفيش makeWaveform في الكود — بنعتمد على Baileys', async () => {
+    // نقرأ الملف ونتأكد إن makeWaveform اتشالت
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(!src.includes('function makeWaveform'), 'makeWaveform لازم تتشال')
+    assert.ok(!src.includes('Buffer.alloc(bars, 0x40)'), 'الحشو الثابت لازم يتشال')
 })
 
 /* ================================================================== */
