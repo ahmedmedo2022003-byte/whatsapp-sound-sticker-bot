@@ -29,6 +29,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findVideoMessage, videoToSoundSticker, MAX_SECONDS } from './lib/soundSticker.js'
+import { sendHello } from './lib/hello.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -44,6 +45,18 @@ const SESSION_DIR = process.env.SESSION_DIR || path.join(__dirname, 'session')
 const PHONE_NUMBER = (process.env.PHONE_NUMBER || '').replace(/[^0-9]/g, '')
 
 // أوامر إنشاء الستيكر الصوتي
+// المستخدمين اللي شافوا الترحيب (بيتحفظ على القرص)
+const SEEN_FILE = path.join(SESSION_DIR, '..', 'seen-users.json')
+let seenUsers = new Set()
+try {
+    if (fs.existsSync(SEEN_FILE)) {
+        seenUsers = new Set(JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')))
+    }
+} catch { seenUsers = new Set() }
+function persistSeen() {
+    try { fs.writeFileSync(SEEN_FILE, JSON.stringify([...seenUsers])) } catch { }
+}
+
 const STICKER_COMMANDS = new Set([
     'ahmed',
     'sticker',
@@ -56,8 +69,10 @@ const MENU_TEXT =
 `╭━━━〔 *Sound Sticker Bot* 〕━━━⬣
 ┃ 🎬 *تحويل فيديو لستيكر صوتي*
 ┃
-┃ *الأمر:*
-┃ ${PREFIX}ahmed
+┃ *الأوامر:*
+┃ ${PREFIX}hello  — الترحيب والمميزات
+┃ ${PREFIX}ahmed  — تحويل فيديو لستيكر صوتي
+┃ ${PREFIX}menu   — القائمة دي
 ┃
 ┃ *الطريقة:*
 ┃ ابعت فيديو فيه صوت واكتب ${PREFIX}ahmed
@@ -71,12 +86,7 @@ const MENU_TEXT =
 ╰━━━━━━━━━━━━━━━━━⬣`
 
 const HELP_TEXT =
-`👋 أهلاً! أنا بوت الستيكرات الصوتية.
-
-ابعت *فيديو فيه صوت* واكتب ${PREFIX}ahmed في الكابشن،
-أو *ردّ على فيديو* واكتب ${PREFIX}ahmed
-
-وهعملّك ستيكر أنيميشن الصوت جواه 🔊`
+`👋 اكتب *${PREFIX}hello* عشان تشوف كل المميزات وطريقة الاستخدام`
 
 /* ------------------------------------------------------------------ */
 /*  Logger                                                             */
@@ -261,6 +271,28 @@ async function handleMessage(sock, msg) {
 
     const body = trimmed.slice(PREFIX.length).trim()
     const command = body.split(/\s+/)[0]?.toLowerCase()
+
+    const senderId = msg.key.participant || msg.key.remoteJid
+
+    /* ---------------- /hello → الترحيب ---------------- */
+    if (['hello', 'hi', 'start', 'اهلا', 'أهلا', 'السلام', 'سلام'].includes(command)) {
+        seenUsers.add(senderId)
+        persistSeen()
+        await sendHello(sock, jid, msg, PREFIX)
+        return
+    }
+
+    /* ---------------- ترحيب تلقائي لأول مرة ---------------- */
+    if (!seenUsers.has(senderId)) {
+        seenUsers.add(senderId)
+        persistSeen()
+        // بس في الشات الفردي — عشان ميزعجش الجروبات
+        if (!jid.endsWith('@g.us')) {
+            await sendHello(sock, jid, null, PREFIX).catch(() => { })
+        } else {
+            await sock.sendMessage(jid, { text: HELP_TEXT }, { quoted: msg }).catch(() => { })
+        }
+    }
 
     /* ---------------- قائمة / مساعدة ---------------- */
     if (['menu', 'help', 'اوامر', 'أوامر', 'مساعدة'].includes(command)) {
