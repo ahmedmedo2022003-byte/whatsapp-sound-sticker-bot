@@ -28,7 +28,7 @@ import readline from 'node:readline'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findVideoMessage, videoToSoundSticker, MAX_SECONDS } from './lib/soundSticker.js'
+import { findVideoMessage, videoToSoundSticker, MAX_SECONDS, assertFfmpeg, FFMPEG_BIN } from './lib/soundSticker.js'
 import { sendHello } from './lib/hello.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -337,6 +337,27 @@ console.log(`
 
 process.on('uncaughtException', (e) => logger.error({ e }, 'uncaughtException'))
 process.on('unhandledRejection', (e) => logger.error({ e }, 'unhandledRejection'))
+
+/* ---------------- فحص FFmpeg عند الإقلاع ---------------- */
+try {
+    await assertFfmpeg()
+    console.log(`🎬 FFmpeg جاهز: ${FFMPEG_BIN}\n`)
+} catch (e) {
+    console.log(`
+╔══════════════════════════════════════════════════╗
+║  ⚠️  تحذير: FFmpeg مش متسطّب!                     ║
+╚══════════════════════════════════════════════════╝
+   البوت هيشتغل، بس أمر /ahmed مش هيقدر يعمل ستيكر.
+
+   📱 على Termux اكتب:
+      pkg install ffmpeg
+
+   💻 على اللينكس/أوبونتو:
+      sudo apt install ffmpeg
+
+   وبعدين شغّل البوت تاني.
+`)
+}
 
 // لو مجلد الجلسة فيه session موجودة → اتصل على طول
 const hasSession = fs.existsSync(SESSION_DIR) && fs.readdirSync(SESSION_DIR).length > 0

@@ -25,12 +25,26 @@
 
 ### المتطلبات
 - **Node.js 20+**
-- اتصال إنترنت
+- **FFmpeg** — على Termux: `pkg install ffmpeg` — على لينكس: `sudo apt install ffmpeg`
+  > على السيرفرات/الكمبيوتر، البوت بيستخدم `ffmpeg-static` تلقائيًا لو متسطّب (اختياري).
 
-### خطوات سريعة
+### 📱 على Termux (أندرويد)
 
 ```bash
-git clone <repo-url>
+pkg update -y
+pkg install -y nodejs-lts git ffmpeg
+git clone https://github.com/ahmedmedo2022003-byte/whatsapp-sound-sticker-bot
+cd whatsapp-sound-sticker-bot
+npm install
+npm start
+```
+
+> ⚠️ **مهم:** لازم `pkg install ffmpeg` — على أندرويد مفيش نسخة من `ffmpeg-static`، فالبوت بيستخدم ffmpeg بتاع Termux.
+
+### 💻 على جهاز كمبيوتر / VPS
+
+```bash
+git clone https://github.com/ahmedmedo2022003-byte/whatsapp-sound-sticker-bot
 cd whatsapp-sound-sticker-bot
 npm install
 npm start
