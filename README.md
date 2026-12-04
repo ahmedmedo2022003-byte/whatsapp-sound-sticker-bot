@@ -455,3 +455,66 @@ Message (field 134: audioStickerMessage)
 ## 📜 الترخيص
 
 MIT
+
+---
+
+## ☁️ رفع البوت على سيرفر (24 ساعة)
+
+البوت **مش ويب سايت** — ده بوت واتساب بيشتغل على WebSocket. عشان كده
+أي منصة بتنام الخدمة الفاضية **هتقطع البوت**.
+
+### المقارنة (أسعار نوفمبر 2026)
+
+| | Render | Railway | **Fly.io** |
+|---|---|---|---|
+| **الأرخص 24 ساعة** | $7/شهر | ~$6-9/شهر | **~$3.69/شهر** |
+| **الخطة** | Starter | Hobby $5 | pay-as-you-go |
+| **بينام؟** | لا (المدفوع) | لا (Hobby) | **لازم تطفيه** |
+| **Cold start** | ~1 دقيقة | — | ~2 ثانية |
+| **القرص للجلسة** | $0.25/GB | $0.15/GB | $0.15/GB |
+| **نصيحة** | أسهل إعداد | أسهل Git | **الأرخص** |
+
+> ⚠️ **مهم**: الخطة المجانية في التلاتة **مش هتنفع** — الخدمة بتنام،
+> وبوت واتساب لما ينام بيفصل. لازم خطة مدفوعة.
+
+### Fly.io — الأرخص (الملف جاهز)
+
+```bash
+fly auth login
+fly launch --no-deploy --copy-config
+fly volumes create session_data --size 1 --region fra
+fly secrets set PHONE_NUMBER=201279113055
+fly deploy
+fly logs          # تشوف كود الربط
+```
+
+### Railway — الأسهل
+
+1. railway.app → New Project → Deploy from GitHub
+2. Variables:
+   ```
+   PHONE_NUMBER=201279113055
+   SESSION_DIR=/app/session
+   FFMPEG_STATIC_SKIP=1
+   ```
+3. أضف **Volume** على `/app/session` (0.5GB كفاية)
+4. Deploy → Logs → كود الربط
+
+### Render — أسهل واجهة
+
+1. render.com → New + → Blueprint → اختار الريبو
+2. الملف `render.yaml` جاهز — هيقرا كل حاجة
+3. لازم تختار **Starter $7** (الـFree بتنام)
+4. Logs → كود الربط
+
+### حاجات مهمة في أي منصة
+
+| الحاجة | ليه |
+|---|---|
+| `SESSION_DIR` على volume | لو اتمسح، البوت بيرجع يطلب ربط |
+| `FFMPEG_STATIC_SKIP=1` | أسرع 3 دقايق build |
+| البورت `0.0.0.0` | عشان health check يشتغل |
+| ما تعملش scale لأكثر من 1 | الـsession واحدة — نسختين = تعارض |
+
+> 💡 **بعد الربط**: أول مرة البوت هيطلب كود. ممكن تربط من الموبايل
+> مرة واحدة وأي redeploy بعد كده هيستخدم نفس الجلسة.

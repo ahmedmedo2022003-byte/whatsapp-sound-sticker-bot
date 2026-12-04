@@ -1,0 +1,53 @@
+# ══════════════════════════════════════════════════════════
+#  Render — استخدم ده لو رحت على Render
+# ══════════════════════════════════════════════════════════
+#
+#  الخطوات:
+#   1. render.com → New + → Blueprint
+#   2. اختار الريبو بتاعك
+#   3. Render هيقرا الملف ده ويعمل كل حاجة
+#   4. لازم تختار خطة Starter ($7) — الـFree بتنام
+#
+# ══════════════════════════════════════════════════════════
+
+services:
+  - type: web
+    name: whatsapp-sound-sticker-bot
+    runtime: docker
+    plan: starter          # ⬅️ $7/شهر — الـFree بتنام بعد 15 دقيقة
+    region: frankfurt      # أقرب لأوروبا/مصر (أو oregon)
+    dockerfilePath: ./Dockerfile
+    disk:
+      name: session-disk
+      mountPath: /app/session
+      sizeGB: 1            # $0.25/شهر — الجلسة صغيرة جدًا
+    envVars:
+      # ── الربط ──
+      - key: PHONE_NUMBER
+        value: "201279113055"
+      - key: SESSION_DIR
+        value: /app/session
+      # ── السرعة ──
+      - key: FFMPEG_STATIC_SKIP
+        value: "1"
+      - key: WEBP_LEVEL
+        value: "1"
+      - key: CONCURRENCY
+        value: "2"
+      - key: PER_USER
+        value: "1"
+      # ── توقيف الحاجات اللي مش مستخدمة ──
+      - key: SIGNATURE
+        value: "false"
+      - key: STICKER_PACK_ENABLED
+        value: "false"
+      - key: AUDIO_TWO_PASS
+        value: "false"
+      # ── صحة البوت (مهم! Render بيفصله لو مفيش port) ──
+      - key: HEALTH_PORT
+        value: "10000"
+      # ── اختياري ──
+      - key: STICKER_NAME
+        value: "by ahmed"
+      - key: STICKER_EMOJI
+        value: "🔥"

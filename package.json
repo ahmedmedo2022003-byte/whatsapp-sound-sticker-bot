@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-sound-sticker-bot",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "WhatsApp bot (Baileys) that turns videos into native sound stickers — /hello to start, /ahmed to create",
   "type": "module",
   "main": "index.js",

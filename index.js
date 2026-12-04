@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.5.0
+ *  WhatsApp Sound Sticker Bot  v2.6.0
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -334,7 +334,14 @@ ${line}
  * مفيد لو رفعته على سيرفر: أي منصة (Railway/Render/Fly/VPS) بتقدر
  * تتابع إن البوت شغال، والـload balancer يعرف إذا كان حي.
  */
-const HEALTH_PORT = Number(process.env.HEALTH_PORT) || 0
+/* ⚠️ كل منصة بتسمي البورت بحاجة:
+ *   Railway  → PORT          (تلقائي، إجباري)
+ *   Render   → PORT          (تلقائي)
+ *   Fly      → HEALTH_PORT   (إحنا اللي بنحدده في fly.toml)
+ *   VPS      → HEALTH_PORT
+ * لو مفيش ولا واحد مفيش سيرفر صحة — البوت نفسه شغال عادي.
+ */
+const HEALTH_PORT = Number(process.env.HEALTH_PORT || process.env.PORT) || 0
 let healthServer = null
 let isConnected = false
 
@@ -345,7 +352,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.5.0',
+                version: '2.6.0',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -378,7 +385,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.5.0
+  🎬 WhatsApp Sound Sticker Bot  v2.6.0
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)

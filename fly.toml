@@ -1,0 +1,58 @@
+# ══════════════════════════════════════════════════════════
+#  Fly.io — الأرخص للشغل 24 ساعة (~$4-5/شهر)
+# ══════════════════════════════════════════════════════════
+#
+#  الخطوات:
+#   fly auth login
+#   fly launch --no-deploy --copy-config
+#   fly volumes create session_data --size 1 --region fra
+#   fly secrets set PHONE_NUMBER=201279113055
+#   fly deploy
+#
+# ══════════════════════════════════════════════════════════
+
+app = "whatsapp-sound-sticker-bot"
+primary_region = "fra"            # فرانكفورت — أقرب لمصر
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  # ⚡ استخدم ffmpeg النظامي بدل الـ76MB الخاص
+  FFMPEG_STATIC_SKIP = "1"
+  SESSION_DIR = "/app/session"
+  WEBP_LEVEL = "1"
+  CONCURRENCY = "2"
+  PER_USER = "1"
+  SIGNATURE = "false"
+  STICKER_PACK_ENABLED = "false"
+  AUDIO_TWO_PASS = "false"
+  STICKER_NAME = "by ahmed"
+  STICKER_EMOJI = "🔥"
+  HEALTH_PORT = "8080"
+
+# ── ده اللي بيخلي البوت شغال 24 ساعة ──
+# Fly بيدي auto_stop = stop افتراضيًا، وده بيقتل البوت
+# البوت مش ويب سيرفر — محتاج يفضل شغال عشان يستقبل الرسايل
+[http_service]
+  internal_port = 8080
+  force_https = false
+  auto_stop_machines = "off"     # ⬅️ مهم جدًا!
+  auto_start_machines = true
+  min_machines_running = 1       # ⬅️ مهم جدًا!
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"               # كفاية — البوت بيستخدم ~150-250MB
+
+[[mounts]]
+  source = "session_data"
+  destination = "/app/session"
