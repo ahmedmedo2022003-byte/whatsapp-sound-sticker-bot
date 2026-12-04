@@ -355,42 +355,39 @@ test('streamingSidecar متضاف في الرسالة', async () => {
     assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
 })
 
-/* ---------- 🎨 Watermark + 🆕 make + ⚡ server ---------- */
-console.log('\n🎨 الووترمارك 😎 by ahmed:')
+/* ---------- 🎨 اسم الملصق (accessibilityLabel) ---------- */
+console.log('\n🎨 اسم الملصق (metadata — مش رسم على الصورة):')
 
-test('ملف الووترمارك موجود ومقاسه صح', async () => {
-    const fs = await import('node:fs/promises')
-    const buf = await fs.readFile('./assets/corners/wm-512.png')
-    assert.ok(buf.length > 1000, 'الملف مش فاضي')
-    assert.strictEqual(buf.toString('ascii', 1, 4), 'PNG', 'PNG صحيح')
-    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
-    assert.strictEqual(w, 512, 'العرض 512')
-    assert.strictEqual(h, 512, 'الارتفاع 512')
+test('الحقل accessibilityLabel = field 22', async () => {
+    const { proto } = await import('baileys')
+    const b = Buffer.from(proto.Message.StickerMessage.encode(
+        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'Ahmed' })
+    ).finish())
+    assert.ok(b.includes(Buffer.from([0xb2, 0x01])), 'tag field 22 (0xb2 0x01)')
+    assert.ok(b.includes(Buffer.from('Ahmed')), 'الاسم نفسه موجود')
 })
 
-test('كل مقاسات السلّم ليها corner جاهز', async () => {
-    const fs = await import('node:fs/promises')
-    for (const size of [512, 480, 448, 400, 384, 320]) {
-        const buf = await fs.readFile(`./assets/corners/wm-${size}.png`)
-        assert.strictEqual(buf.readUInt32BE(16), size, `عرض ${size}`)
-        assert.strictEqual(buf.readUInt32BE(20), size, `ارتفاع ${size}`)
-    }
+test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات', async () => {
+    const { getEncoderStats } = await import('./lib/soundSticker.js')
+    const st = getEncoderStats()
+    assert.strictEqual(st.stickerName, 'Ahmed')
+    assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
 })
 
-test('الووترمارك شفاف (فيه alpha channel)', async () => {
-    const fs = await import('node:fs/promises')
-    const buf = await fs.readFile('./assets/corners/wm-512.png')
-    const colorType = buf[25]
-    assert.ok(colorType === 6 || colorType === 4, `PNG color type ${colorType} لازم يكون RGBA`)
-})
-
-test('الووترمارك في الكود مش overlay بطيء', async () => {
+test('🔴 مفيش رسم على الصورة افتراضيًا (مفيش ووترمارك)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('getCornerPng'), 'بيستخدم corner معدة مسبقاً')
-    assert.ok(src.includes('eof_action=repeat'), 'الصورة الثابتة تتكرر')
-    // ⚠️ format=auto في overlay بيعمل hang
-    assert.ok(!src.includes('overlay=0:0:format=auto'), 'ممنوع format=auto')
+    // لازم الـcorner يكون مربوط بـBURN_WATERMARK
+    assert.ok(src.includes('BURN_WATERMARK ? getCornerPng'), 'الرسم مقفول افتراضيًا')
+    // وميتضافش accessibilityLabel غير لما يكون فيه اسم
+    assert.ok(src.includes('if (STICKER_NAME)'), 'الاسم optional')
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم بيتضاف للرسالة')
+})
+
+test('سرعة: compression_level=1 افتراضيًا', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 1"), 'المستوى 1 = أسرع 3x')
 })
 
 /* ---------- 🆕 الأمر make ---------- */
@@ -434,7 +431,8 @@ test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
     assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
-    assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
+    assert.strictEqual(st.stickerName, 'Ahmed', 'اسم الملصق الافتراضي')
+    assert.strictEqual(st.burnWatermark, false, 'الرسم على الصورة مقفول افتراضيًا')
 })
 
 test('concurrency بيحد المعالجة المتوازية (طابور عادل)', async () => {
@@ -1153,42 +1151,39 @@ test('streamingSidecar متضاف في الرسالة', async () => {
     assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
 })
 
-/* ---------- 🎨 Watermark + 🆕 make + ⚡ server ---------- */
-console.log('\n🎨 الووترمارك 😎 by ahmed:')
+/* ---------- 🎨 اسم الملصق (accessibilityLabel) ---------- */
+console.log('\n🎨 اسم الملصق (metadata — مش رسم على الصورة):')
 
-test('ملف الووترمارك موجود ومقاسه صح', async () => {
-    const fs = await import('node:fs/promises')
-    const buf = await fs.readFile('./assets/corners/wm-512.png')
-    assert.ok(buf.length > 1000, 'الملف مش فاضي')
-    assert.strictEqual(buf.toString('ascii', 1, 4), 'PNG', 'PNG صحيح')
-    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
-    assert.strictEqual(w, 512, 'العرض 512')
-    assert.strictEqual(h, 512, 'الارتفاع 512')
+test('الحقل accessibilityLabel = field 22', async () => {
+    const { proto } = await import('baileys')
+    const b = Buffer.from(proto.Message.StickerMessage.encode(
+        proto.Message.StickerMessage.fromObject({ mimetype: 'image/webp', accessibilityLabel: 'Ahmed' })
+    ).finish())
+    assert.ok(b.includes(Buffer.from([0xb2, 0x01])), 'tag field 22 (0xb2 0x01)')
+    assert.ok(b.includes(Buffer.from('Ahmed')), 'الاسم نفسه موجود')
 })
 
-test('كل مقاسات السلّم ليها corner جاهز', async () => {
-    const fs = await import('node:fs/promises')
-    for (const size of [512, 480, 448, 400, 384, 320]) {
-        const buf = await fs.readFile(`./assets/corners/wm-${size}.png`)
-        assert.strictEqual(buf.readUInt32BE(16), size, `عرض ${size}`)
-        assert.strictEqual(buf.readUInt32BE(20), size, `ارتفاع ${size}`)
-    }
+test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات', async () => {
+    const { getEncoderStats } = await import('./lib/soundSticker.js')
+    const st = getEncoderStats()
+    assert.strictEqual(st.stickerName, 'Ahmed')
+    assert.strictEqual(st.burnWatermark, false, 'الرسم مقفول')
 })
 
-test('الووترمارك شفاف (فيه alpha channel)', async () => {
-    const fs = await import('node:fs/promises')
-    const buf = await fs.readFile('./assets/corners/wm-512.png')
-    const colorType = buf[25]
-    assert.ok(colorType === 6 || colorType === 4, `PNG color type ${colorType} لازم يكون RGBA`)
-})
-
-test('الووترمارك في الكود مش overlay بطيء', async () => {
+test('🔴 مفيش رسم على الصورة افتراضيًا (مفيش ووترمارك)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('getCornerPng'), 'بيستخدم corner معدة مسبقاً')
-    assert.ok(src.includes('eof_action=repeat'), 'الصورة الثابتة تتكرر')
-    // ⚠️ format=auto في overlay بيعمل hang
-    assert.ok(!src.includes('overlay=0:0:format=auto'), 'ممنوع format=auto')
+    // لازم الـcorner يكون مربوط بـBURN_WATERMARK
+    assert.ok(src.includes('BURN_WATERMARK ? getCornerPng'), 'الرسم مقفول افتراضيًا')
+    // وميتضافش accessibilityLabel غير لما يكون فيه اسم
+    assert.ok(src.includes('if (STICKER_NAME)'), 'الاسم optional')
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم بيتضاف للرسالة')
+})
+
+test('سرعة: compression_level=1 افتراضيًا', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes("process.env.WEBP_LEVEL ?? 1"), 'المستوى 1 = أسرع 3x')
 })
 
 /* ---------- 🆕 الأمر make ---------- */
@@ -1232,7 +1227,8 @@ test('getEncoderStats بيرجع إحصاءات الطابور', async () => {
     assert.ok(st.concurrency >= 1, 'concurrency صالح')
     assert.ok(st.perUser >= 1, 'perUser صالح')
     assert.ok(typeof st.cacheSize === 'number')
-    assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
+    assert.strictEqual(st.stickerName, 'Ahmed', 'اسم الملصق الافتراضي')
+    assert.strictEqual(st.burnWatermark, false, 'الرسم على الصورة مقفول افتراضيًا')
 })
 
 test('concurrency بيحد المعالجة المتوازية (طابور عادل)', async () => {
