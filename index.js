@@ -38,7 +38,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 /*  Config                                                            */
 /* ------------------------------------------------------------------ */
 
-const PREFIX = process.env.PREFIX || '/'
+/* ⚠️ مهم جداً: مش بنستخدم process.env.PREFIX
+ * لأن Termux بيستخدم متغير اسمه PREFIX وبيخليه
+ * "/data/data/com.termux/files/usr" — فالبوت كان بيستنى
+ * المسار ده قبل كل أمر وميردش خالص.
+ */
+const PREFIX = process.env.BOT_PREFIX || '/'
 const SESSION_DIR = process.env.SESSION_DIR || path.join(__dirname, 'session')
 const PAIRING_FILE = path.join(__dirname, 'pairing-code.txt')
 const DEBUG = process.env.DEBUG === 'true'

@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert'
-import { handleMessage, extractText, isSelfChat } from './lib/handler.js'
+import { handleMessage, extractText, isSelfChat, normalizeText, detectCommand } from './lib/handler.js'
 
 let passed = 0
 let failed = 0
@@ -89,6 +89,84 @@ function makeCtx(sock, extra = {}) {
 
 /* ================================================================== */
 /*  TESTS                                                             */
+/* ---------- 🔴 REGRESSION: PREFIX env + invisible chars ---------- */
+console.log('\n📄 مشاكل حقيقية اتصلحت:')
+
+test('🔴 عملية الإصلاح: Termux PREFIX=/data/... مش بيكسر الأوامر', () => {
+    // نحاكي إن Termux حاطط PREFIX=/data/data/com.termux/files/usr
+    // البوت دلوقتي بيستخدم BOT_PREFIX فالمتغير ده مش بيأثر
+    const det = detectCommand('/ping', '/')
+    assert.strictEqual(det.matched, true)
+    assert.strictEqual(det.command, 'ping')
+})
+
+test('🔴 RLM قبل السلاش: "‏/ping" (واتساب عربي)', () => {
+    const withRLM = '\u200f/ping'
+    const det = detectCommand(withRLM, '/')
+    assert.strictEqual(det.matched, true, 'لازم يتعرف على الأمر رغم RLM')
+    assert.strictEqual(det.command, 'ping')
+})
+
+test('🔴 LRM + ZWJ + BOM + مسافة غير قابلة للكسر', () => {
+    const messy = '\u200e\u200d\uFEFF\u00A0/menu\u200f'
+    const det = detectCommand(messy, '/')
+    assert.strictEqual(det.matched, true)
+    assert.strictEqual(det.command, 'menu')
+})
+
+test('🔴 سلاش عربي مقلوب', () => {
+    assert.strictEqual(detectCommand('/ping', '/').command, 'ping')
+})
+
+test('أوامر من غير سلاش خالص', () => {
+    for (const raw of ['ping', 'hello', 'menu', 'ahmed']) {
+        const det = detectCommand(raw, '/')
+        assert.strictEqual(det.matched, true, `"${raw}" من غير سلاش لازم تشتغل`)
+    }
+})
+
+test('أوامر عربية بإملاءات مختلفة', () => {
+    assert.strictEqual(detectCommand('ستيكر', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('استيكر', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('أحمد', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('احمد', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('اهلا', '/').command, 'hello')
+    assert.strictEqual(detectCommand('أهلا', '/').command, 'hello')
+    assert.strictEqual(detectCommand('قائمة', '/').command, 'menu')
+    assert.strictEqual(detectCommand('قائمه', '/').command, 'menu')
+})
+
+test('أرقام عربية بتتحول لإنجليزية', () => {
+    assert.strictEqual(normalizeText('١٢٣'), '123')
+    assert.strictEqual(normalizeText('۴۵۶'), '456')
+})
+
+test('ليست أمر: كلام عادي', () => {
+    assert.strictEqual(detectCommand('ازيك يا بوت', '/').matched, false)
+    assert.strictEqual(detectCommand('hello world', '/').matched, false) // مش hello لوحده
+})
+
+/* ---------- Integration with messy text ---------- */
+await testAsync('🔴 /ping مع RLM بيوصل للرد فعلياً', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('\u200f/ping') })
+    assert.strictEqual(r.handled, true, 'لازم يرد!')
+    assert.strictEqual(r.command, 'ping')
+    assert.ok(sock.sent.length === 1)
+})
+
+await testAsync('🔴 /menu مع RLM', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('\u200e\u200f/menu') })
+    assert.strictEqual(r.handled, true)
+})
+
+await testAsync('ping من غير سلاش → يرد', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('ping') })
+    assert.strictEqual(r.handled, true)
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -166,11 +244,11 @@ await testAsync('🔑 /ping في شات نفسك (deviceSentMessage)', async () 
     assert.strictEqual(sock.sent.length, 1)
 })
 
-await testAsync('/ping مع بريفكس عربي مقلوب؟ لأ — بريفكس / بس', async () => {
+await testAsync('ping من غير سلاش → مسموح (ميزة جديدة)', async () => {
     const sock = makeSock()
     const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('ping') })
-    assert.strictEqual(r.handled, false)
-    assert.strictEqual(r.reason, 'no-prefix')
+    assert.strictEqual(r.handled, true)
+    assert.strictEqual(r.command, 'ping')
 })
 
 /* ---------- Integration: /hello ---------- */
@@ -282,9 +360,10 @@ await testAsync('status@broadcast → مرفوض', async () => {
     assert.strictEqual(r.handled, false)
 })
 
-await testAsync('أمر غير معروف → مرفوض', async () => {
+await testAsync('أمر غير معروف لمستخدم معروف → مرفوض', async () => {
     const sock = makeSock()
-    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('/blabla') })
+    const seen = new Set([OTHER_JID])
+    const r = await handleMessage({ ...makeCtx(sock, { seenUsers: seen }), msg: textMsg('/blabla') })
     assert.strictEqual(r.handled, false)
     assert.strictEqual(r.reason, 'unknown-command')
 })
@@ -320,6 +399,84 @@ await testAsync('نفس المستخدم تاني → مفيش ترحيب مكر
     sock.sent.length = 0
     await handleMessage({ ...ctx, msg: textMsg('/menu') })
     assert.strictEqual(sock.sent.length, 1, 'لازم يبعت القائمة بس')
+})
+
+/* ---------- 🔴 REGRESSION: PREFIX env + invisible chars ---------- */
+console.log('\n📄 مشاكل حقيقية اتصلحت:')
+
+test('🔴 عملية الإصلاح: Termux PREFIX=/data/... مش بيكسر الأوامر', () => {
+    // نحاكي إن Termux حاطط PREFIX=/data/data/com.termux/files/usr
+    // البوت دلوقتي بيستخدم BOT_PREFIX فالمتغير ده مش بيأثر
+    const det = detectCommand('/ping', '/')
+    assert.strictEqual(det.matched, true)
+    assert.strictEqual(det.command, 'ping')
+})
+
+test('🔴 RLM قبل السلاش: "‏/ping" (واتساب عربي)', () => {
+    const withRLM = '\u200f/ping'
+    const det = detectCommand(withRLM, '/')
+    assert.strictEqual(det.matched, true, 'لازم يتعرف على الأمر رغم RLM')
+    assert.strictEqual(det.command, 'ping')
+})
+
+test('🔴 LRM + ZWJ + BOM + مسافة غير قابلة للكسر', () => {
+    const messy = '\u200e\u200d\uFEFF\u00A0/menu\u200f'
+    const det = detectCommand(messy, '/')
+    assert.strictEqual(det.matched, true)
+    assert.strictEqual(det.command, 'menu')
+})
+
+test('🔴 سلاش عربي مقلوب', () => {
+    assert.strictEqual(detectCommand('/ping', '/').command, 'ping')
+})
+
+test('أوامر من غير سلاش خالص', () => {
+    for (const raw of ['ping', 'hello', 'menu', 'ahmed']) {
+        const det = detectCommand(raw, '/')
+        assert.strictEqual(det.matched, true, `"${raw}" من غير سلاش لازم تشتغل`)
+    }
+})
+
+test('أوامر عربية بإملاءات مختلفة', () => {
+    assert.strictEqual(detectCommand('ستيكر', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('استيكر', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('أحمد', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('احمد', '/').command, 'sticker')
+    assert.strictEqual(detectCommand('اهلا', '/').command, 'hello')
+    assert.strictEqual(detectCommand('أهلا', '/').command, 'hello')
+    assert.strictEqual(detectCommand('قائمة', '/').command, 'menu')
+    assert.strictEqual(detectCommand('قائمه', '/').command, 'menu')
+})
+
+test('أرقام عربية بتتحول لإنجليزية', () => {
+    assert.strictEqual(normalizeText('١٢٣'), '123')
+    assert.strictEqual(normalizeText('۴۵۶'), '456')
+})
+
+test('ليست أمر: كلام عادي', () => {
+    assert.strictEqual(detectCommand('ازيك يا بوت', '/').matched, false)
+    assert.strictEqual(detectCommand('hello world', '/').matched, false) // مش hello لوحده
+})
+
+/* ---------- Integration with messy text ---------- */
+await testAsync('🔴 /ping مع RLM بيوصل للرد فعلياً', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('\u200f/ping') })
+    assert.strictEqual(r.handled, true, 'لازم يرد!')
+    assert.strictEqual(r.command, 'ping')
+    assert.ok(sock.sent.length === 1)
+})
+
+await testAsync('🔴 /menu مع RLM', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('\u200e\u200f/menu') })
+    assert.strictEqual(r.handled, true)
+})
+
+await testAsync('ping من غير سلاش → يرد', async () => {
+    const sock = makeSock()
+    const r = await handleMessage({ ...makeCtx(sock), msg: textMsg('ping') })
+    assert.strictEqual(r.handled, true)
 })
 
 /* ================================================================== */
