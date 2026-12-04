@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.8.2
+ *  WhatsApp Sound Sticker Bot  v2.8.3
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -28,6 +28,7 @@ import qrcode from 'qrcode-terminal'
 import readline from 'node:readline'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { assertFfmpeg, FFMPEG_BIN, getEncoderStats } from './lib/soundSticker.js'
 import http from 'node:http'
@@ -446,7 +447,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.8.2',
+                version: '2.8.3',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -480,7 +481,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.8.2
+  🎬 WhatsApp Sound Sticker Bot  v2.8.3
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
@@ -546,6 +547,33 @@ acquireLock()
 process.on('exit', releaseLock)
 process.on('SIGINT', () => { releaseLock(); process.exit(0) })
 process.on('SIGTERM', () => { releaseLock(); process.exit(0) })
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🔍 تشخيص الأداء — بيطبع مواصفات الآلة عند البداية
+ *
+ * رفع البوت على جهاز بطيء = ستيكرات بطيئة. السطور دي بتخليك
+ * تعرف السبب فورًا بدل التخمين.
+ * ══════════════════════════════════════════════════════════════════ */
+(function printMachineInfo() {
+    try {
+        const cpus = os.cpus()
+        const cores = cpus.length
+        const ramGB = (os.totalmem() / 1024 / 1024 / 1024).toFixed(1)
+        const model = (cpus[0]?.model || 'unknown').replace(/\s+/g, ' ').slice(0, 48)
+
+        let verdict = '🟢 كويس'
+        if (cores <= 1) verdict = '🔴 نواة واحدة — بطيء جدًا'
+        else if (cores === 2 && Number(ramGB) < 2) verdict = '🟡 نواتين + رام قليلة — متوسط'
+        else if (cores >= 4) verdict = '🟢 ممتاز'
+
+        console.log(`
+${line}
+  🖥️  الجهاز: ${cores} نواة · ${ramGB}GB رام
+      ${model}
+      الأداء: ${verdict}
+${line}`)
+    } catch { }
+})()
 
 /* FFmpeg check */
 try {
