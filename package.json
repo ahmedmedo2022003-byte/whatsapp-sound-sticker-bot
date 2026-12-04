@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-sound-sticker-bot",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "description": "WhatsApp bot (Baileys) that turns videos into native sound stickers — /hello to start, /ahmed to create",
   "type": "module",
   "main": "index.js",
@@ -8,7 +8,9 @@
     "start": "node index.js",
     "dev": "node --watch index.js",
     "setup:termux": "pkg install -y ffmpeg && npm install --omit=optional",
-    "postinstall": "node -e \"console.log('\\n✅ npm install خلص. لو على Termux ومحتاج ffmpeg: pkg install ffmpeg\\n')\""
+    "postinstall": "node -e \"console.log('\\n✅ npm install خلص. لو على Termux ومحتاج ffmpeg: pkg install ffmpeg\\n')\"",
+    "test": "node test.js",
+    "test:sticker": "node e2e-sticker.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
