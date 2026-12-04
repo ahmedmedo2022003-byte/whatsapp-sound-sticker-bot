@@ -26,3 +26,12 @@ pairing-code.txt
 # ملفات اختبار مؤقتة
 /*.mjs
 ttg*.mjs
+
+# ffmpeg اللي بينزّله ensure-ffmpeg.sh (77MB — مش بنرفعه)
+bin/
+
+# سجلات التشغيل
+bot.log
+bot.log.old
+.forever.pid
+.ffmpeg-dl-*

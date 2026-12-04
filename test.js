@@ -1899,3 +1899,43 @@ test('☁️ run-forever مبيتقاطعش مع منصة بتعمل restart', a
     assert.ok(src.includes('${SERVER_PORT:-}'), 'لازم يكتشف Bot-Hosting')
     assert.ok(src.includes('exec node index.js'), 'على المنصة يشغّل مباشرة')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🔧 ffmpeg لازم يتلاقى مهما حصل
+ *
+ * اكتشفنا ده لما جربنا محاكاة Bot-Hosting: تثبيت بـ--omit=optional
+ * يعني مفيش ffmpeg-static، والمنصة مفيش عندها ffmpeg في النظام.
+ * النتيجة كانت «مقدرتش أعمل الستيكر» على كل فيديو — خطأ غامض
+ * سببه إن ffmpeg مش موجود أصلاً.
+ *
+ * الحل: ensure-ffmpeg.sh بينزّل نسخة، والبوت بيدور عليها في ./bin
+ * أول حاجة قبل أي مسار تاني.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🔧 ensure-ffmpeg.sh موجود وصالح', async () => {
+    const fsMod = await import('node:fs/promises')
+    const st = await fsMod.stat('./ensure-ffmpeg.sh')
+    assert.ok(st.size > 1500, 'السكريبت موجود')
+
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    await promisify(execFile)('bash', ['-n', 'ensure-ffmpeg.sh'])
+})
+
+test('🔧 البوت بيدور على ./bin/ffmpeg أولاً', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes("new URL('../bin/ffmpeg'"),
+        'لازم يدور على ffmpeg اللي نزّله ensure-ffmpeg.sh')
+    // لازم يبقى أول مرشح قبل مسارات النظام
+    const iLocal = src.indexOf("new URL('../bin/ffmpeg'")
+    const iTermux = src.indexOf('/data/data/com.termux')
+    assert.ok(iLocal < iTermux, './bin/ffmpeg لازم يتجرب قبل مسارات النظام')
+})
+
+test('🔧 ensure-ffmpeg مبيستخدمش /tmp (بيتمسح)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./ensure-ffmpeg.sh', 'utf8')
+    assert.ok(!/TMP="\/tmp/.test(src), 'ممنوع /tmp — بيت مسح بين المحاولات')
+    assert.ok(src.includes('$(pwd)'), 'لازم مجلد جوه المشروع')
+})
