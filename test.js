@@ -1726,3 +1726,27 @@ test('🎬 fps بيتحسب عند الديكود مش في الـfilter', async
     assert.ok(!/fps=fps=\$\{preset\.fps\}/.test(src),
         'ممنوع fps في الـfilter — بيبقى بطيء')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🎞️ نعومة الحركة — الـfps لازم يبقى 10 على الأقل
+ *
+ * «بطء في حركة الستيكر» = fps واطي. كان 4-5fps في الإعداد القديم،
+ * والحركة كانت بتتقاطع. الحد الأدنى المقبول 10fps.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🎞️ أول إعداد في كل سلّم بـfps ≥ 10 (حركة سلسة)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    const block = src.slice(src.indexOf('const presets = TARGET'), src.indexOf('compression_level لـOpus'))
+    assert.ok(block.length > 100, 'السلّم موجود')
+
+    // أول preset في كل حالة لازم يبقى >= 10fps
+    // ناخد أول fps بعد كل "? ["
+    const starts = block.split(/\?\s*\[/).slice(1)
+    assert.strictEqual(starts.length, 4, 'أربع حالات للمدة')
+    for (const st of starts) {
+        const m = st.match(/\{\s*fps:\s*(\d+)/)
+        assert.ok(m, 'إعداد موجود')
+        assert.ok(Number(m[1]) >= 10, `أول إعداد لازم ≥10fps، لقينا ${m[1]}`)
+    }
+})
