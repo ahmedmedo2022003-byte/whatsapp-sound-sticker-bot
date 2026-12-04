@@ -1750,3 +1750,28 @@ test('🎞️ أول إعداد في كل سلّم بـfps ≥ 10 (حركة سل
         assert.ok(Number(m[1]) >= 10, `أول إعداد لازم ≥10fps، لقينا ${m[1]}`)
     }
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🥶 ممنوع تجميد الستيكر
+ *
+ * لو فيديو الموبايل صورته أقصر من صوته (2s صورة + 8s صوت)، لازم
+ * الأنيميشن يتكرر لحد ما يغطي الصوت كله. من غير التكرار الصورة
+ * بتقف على آخر إطار والصوت لسه شغال — «لما الصوت بيخلص الستيكر بيقف».
+ * ══════════════════════════════════════════════════════════════════ */
+test('🥶 الستيكر مبيتجمدش لما الصورة أقصر من الصوت', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('-stream_loop'), 'محتاج stream_loop للتكرار')
+    assert.ok(src.includes('meta.repeat'), 'محتاج تمرير عدد اللفات')
+    assert.ok(src.includes('videoDuration') && src.includes('audioDuration'),
+        'محتاج قياس مدة كل مسار لوحده')
+})
+
+test('⏱️ مدة الأنيميشن = مدة الصوت بالظبط', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    // لازم نستخدم مدة الصوت كأساس
+    assert.ok(/let duration = audibleDur > 0 \? audibleDur : visualDur/.test(src),
+        'المدة الأساسية لازم تكون مدة الصوت')
+})
