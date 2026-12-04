@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v1.3.0
+ *  WhatsApp Sound Sticker Bot  v2.0.0
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -11,7 +11,7 @@
  *    node index.js 201012345678         -> pairing code directly
  *    PHONE_NUMBER=201012345678 npm start
  *
- *  Commands:  /hello   /menu   /ping   /ahmed
+ *  Commands:  /hello   /menu   /ping   /make
  *  Test:      npm test                 -> offline handler tests
  * ================================================================
  */
@@ -29,7 +29,8 @@ import readline from 'node:readline'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertFfmpeg, FFMPEG_BIN } from './lib/soundSticker.js'
+import { assertFfmpeg, FFMPEG_BIN, getEncoderStats } from './lib/soundSticker.js'
+import http from 'node:http'
 import { handleMessage as routeMessage } from './lib/handler.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -302,11 +303,62 @@ ${line}
 
     sock.ev.on('connection.update', ({ connection }) => {
         if (connection === 'open') {
+            isConnected = true
             log('🎧 Listening for messages...')
+        } else if (connection === 'close') {
+            isConnected = false
         }
     })
 
     return sock
+}
+
+/* ------------------------------------------------------------------ */
+/*  Health check server (for servers / Docker / uptime monitors)       */
+/* ------------------------------------------------------------------ */
+/*
+ * بيشتغل تلقائياً لو HEALTH_PORT محدد (أو لو SELF_PING_URL موجود).
+ * المدخلات:  GET /health  →  { ok, uptime, connected, encoder }
+ *
+ * مفيد لو رفعته على سيرفر: أي منصة (Railway/Render/Fly/VPS) بتقدر
+ * تتابع إن البوت شغال، والـload balancer يعرف إذا كان حي.
+ */
+const HEALTH_PORT = Number(process.env.HEALTH_PORT) || 0
+let healthServer = null
+let isConnected = false
+
+function startHealthServer() {
+    if (healthServer) return healthServer
+    healthServer = http.createServer((req, res) => {
+        if (req.url === '/health' || req.url === '/') {
+            const body = JSON.stringify({
+                ok: isConnected,
+                bot: 'whatsapp-sound-sticker-bot',
+                version: '2.0.0',
+                uptime: Math.floor(process.uptime()),
+                connected: isConnected,
+                pid: process.pid,
+                memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+                encoder: getEncoderStats(),
+                time: new Date().toISOString()
+            }, null, 2)
+            res.writeHead(isConnected ? 200 : 503, {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'no-store'
+            })
+            res.end(body)
+            return
+        }
+        res.writeHead(404, { 'content-type': 'text/plain' })
+        res.end('not found')
+    })
+    healthServer.listen(HEALTH_PORT, '0.0.0.0', () => {
+        console.log(`[health] ❤️  http://0.0.0.0:${HEALTH_PORT}/health`)
+    })
+    healthServer.on('error', (e) => {
+        console.warn(`[health] مش قادر يفتح البورت ${HEALTH_PORT}: ${e?.message}`)
+    })
+    return healthServer
 }
 
 /* ------------------------------------------------------------------ */
@@ -315,9 +367,9 @@ ${line}
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v1.3.0
+  🎬 WhatsApp Sound Sticker Bot  v2.0.0
 ${line}
-  Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}ahmed
+  Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
 ${line}`)
 
@@ -333,13 +385,18 @@ try {
 ${line}
   ⚠️  WARNING: FFmpeg not found
 ${line}
-  The bot will connect, but ${PREFIX}ahmed cannot create stickers.
+  The bot will connect, but ${PREFIX}make cannot create stickers.
 
   Termux : pkg install ffmpeg
   Linux  : sudo apt install ffmpeg
 
   Then start the bot again.
 ${line}`)
+}
+
+/* Health check (اختياري — لو HEALTH_PORT محدد) */
+if (HEALTH_PORT > 0) {
+    startHealthServer()
 }
 
 const hasSession = fs.existsSync(SESSION_DIR) && fs.readdirSync(SESSION_DIR).length > 0

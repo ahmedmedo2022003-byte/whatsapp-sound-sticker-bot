@@ -121,7 +121,7 @@ test('🔴 سلاش عربي مقلوب', () => {
 })
 
 test('أوامر من غير سلاش خالص', () => {
-    for (const raw of ['ping', 'hello', 'menu', 'ahmed']) {
+    for (const raw of ['ping', 'hello', 'menu', 'make', 'ahmed']) {
         const det = detectCommand(raw, '/')
         assert.strictEqual(det.matched, true, `"${raw}" من غير سلاش لازم تشتغل`)
     }
@@ -353,6 +353,119 @@ test('streamingSidecar متضاف في الرسالة', async () => {
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
     assert.ok(src.includes('audioMessage.streamingSidecar'), 'متضاف')
     assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
+})
+
+/* ---------- 🎨 Watermark + 🆕 make + ⚡ server ---------- */
+console.log('\n🎨 الووترمارك 😎 by ahmed:')
+
+test('ملف الووترمارك موجود ومقاسه صح', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/corners/wm-512.png')
+    assert.ok(buf.length > 1000, 'الملف مش فاضي')
+    assert.strictEqual(buf.toString('ascii', 1, 4), 'PNG', 'PNG صحيح')
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
+    assert.strictEqual(w, 512, 'العرض 512')
+    assert.strictEqual(h, 512, 'الارتفاع 512')
+})
+
+test('كل مقاسات السلّم ليها corner جاهز', async () => {
+    const fs = await import('node:fs/promises')
+    for (const size of [512, 480, 448, 400, 384, 320]) {
+        const buf = await fs.readFile(`./assets/corners/wm-${size}.png`)
+        assert.strictEqual(buf.readUInt32BE(16), size, `عرض ${size}`)
+        assert.strictEqual(buf.readUInt32BE(20), size, `ارتفاع ${size}`)
+    }
+})
+
+test('الووترمارك شفاف (فيه alpha channel)', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/corners/wm-512.png')
+    const colorType = buf[25]
+    assert.ok(colorType === 6 || colorType === 4, `PNG color type ${colorType} لازم يكون RGBA`)
+})
+
+test('الووترمارك في الكود مش overlay بطيء', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('getCornerPng'), 'بيستخدم corner معدة مسبقاً')
+    assert.ok(src.includes('eof_action=repeat'), 'الصورة الثابتة تتكرر')
+    // ⚠️ format=auto في overlay بيعمل hang
+    assert.ok(!src.includes('overlay=0:0:format=auto'), 'ممنوع format=auto')
+})
+
+/* ---------- 🆕 الأمر make ---------- */
+console.log('\n🆕 الأمر make:')
+
+test('COMMANDS.sticker فيه make الأول', async () => {
+    const { COMMANDS } = await import('./lib/handler.js')
+    assert.strictEqual(COMMANDS.sticker[0], 'make', 'make لازم يكون أول كلمة')
+    assert.ok(COMMANDS.sticker.includes('ahmed'), 'ahmed لسه شغال كتنويع')
+    assert.ok(COMMANDS.sticker.includes('ستيكر'), 'النسخة العربية شغالة')
+})
+
+test('detectCommand: /make', async () => {
+    const { detectCommand } = await import('./lib/handler.js')
+    assert.strictEqual(detectCommand('/make').command, 'sticker')
+    assert.strictEqual(detectCommand('make').command, 'sticker')
+    assert.strictEqual(detectCommand('/MAKE').command, 'sticker')
+    assert.strictEqual(detectCommand('/make  anything').command, 'sticker')
+})
+
+test('detectCommand: /ahmed لسه شغال', async () => {
+    const { detectCommand } = await import('./lib/handler.js')
+    assert.strictEqual(detectCommand('/ahmed').command, 'sticker')
+})
+
+test('MENU فيه /make مش /ahmed', async () => {
+    const { MENU_TEXT } = await import('./lib/handler.js')
+    assert.ok(MENU_TEXT.includes('{p}make'), 'القائمة فيها make')
+    assert.ok(!MENU_TEXT.includes('{p}ahmed'), 'القائمة مش فيها ahmed كأمر')
+    assert.ok(MENU_TEXT.includes('اسم ahmed'), 'بتذكر التوقيع')
+})
+
+/* ---------- ⚡ تحسينات السيرفر ---------- */
+console.log('\n⚡ تحسينات السيرفر:')
+
+test('getEncoderStats بيرجع إحصاءات', async () => {
+    const { getEncoderStats } = await import('./lib/soundSticker.js')
+    const st = getEncoderStats()
+    assert.ok(typeof st.activeJobs === 'number')
+    assert.ok(st.concurrency >= 1, 'concurrency صالح')
+    assert.ok(typeof st.cacheSize === 'number')
+    assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
+})
+
+test('concurrency بيحد المعالجة المتوازية', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('acquireSlot'), 'فيه تحديد توازي')
+    assert.ok(src.includes('releaseSlot'), 'وبيفك القفل')
+    assert.ok(src.includes('CONCURRENCY'), 'متغير بيئة')
+})
+
+test('cache بيشتغل على نفس الفيديو', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('_resultCache'), 'فيه cache')
+    assert.ok(src.includes('CACHE_TTL_MS'), 'TTL')
+    assert.ok(src.includes('cacheGet'), 'بيقرأ')
+    assert.ok(src.includes('cacheSet'), 'وبيكتب')
+})
+
+test('timing بيتقاس لكل مرحلة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('[timing]'), 'سطر timing')
+    assert.ok(src.includes('تنزيل'), 'تنزيل')
+    assert.ok(src.includes('ترميز'), 'ترميز')
+})
+
+test('health server في index.js', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./index.js', 'utf8')
+    assert.ok(src.includes('/health'), 'endpoint')
+    assert.ok(src.includes('HEALTH_PORT'), 'متغير بيئة')
+    assert.ok(src.includes('getEncoderStats'), 'بيعرض الإحصاءات')
 })
 
 /* ================================================================== */
@@ -452,7 +565,7 @@ await testAsync('/hello يبعت صورة + كابشن', async () => {
     assert.ok(c.image, 'لازم يبعت صورة')
     assert.ok(c.caption.includes('صنع بواسطة'), 'لازم يكون فيه التوقيع')
     assert.ok(c.caption.includes('ahmed'), 'التوقيع لازم يكون ahmed')
-    assert.ok(c.caption.includes('/ahmed'), 'لازم يشرح الأمر')
+    assert.ok(c.caption.includes('/make'), 'لازم يشرح الأمر make')
 })
 
 await testAsync('🔑 /hello في شات نفسك', async () => {
@@ -480,7 +593,7 @@ await testAsync('/menu يبعت القائمة', async () => {
     assert.strictEqual(r.handled, true)
     assert.strictEqual(r.command, 'menu')
     const t = sock.sent[0].content.text
-    assert.ok(t.includes('/ahmed'))
+    assert.ok(t.includes('/make'))
     assert.ok(t.includes('/hello'))
     assert.ok(t.includes('/ping'))
 })
@@ -520,7 +633,7 @@ await testAsync('/ahmed مع فيديو (كابشن) → بيبدأ المعال
     }
     const r = await handleMessage({ ...makeCtx(sock), msg })
     assert.strictEqual(r.handled, true)
-    assert.strictEqual(r.command, 'ahmed')
+    assert.strictEqual(r.command, 'make')
     // بيفشل في التحميل (mock) بس لازم يرد برسالة خطأ مفهومة
     assert.ok(sock.sent.some(s => s.content.react?.text === '⏳'), 'لازم يحط react ⏳')
     assert.ok(sock.sent.some(s => String(s.content.text || '').includes('❌')), 'لازم يرد بخطأ واضح')
@@ -619,7 +732,7 @@ test('🔴 سلاش عربي مقلوب', () => {
 })
 
 test('أوامر من غير سلاش خالص', () => {
-    for (const raw of ['ping', 'hello', 'menu', 'ahmed']) {
+    for (const raw of ['ping', 'hello', 'menu', 'make', 'ahmed']) {
         const det = detectCommand(raw, '/')
         assert.strictEqual(det.matched, true, `"${raw}" من غير سلاش لازم تشتغل`)
     }
@@ -851,6 +964,119 @@ test('streamingSidecar متضاف في الرسالة', async () => {
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
     assert.ok(src.includes('audioMessage.streamingSidecar'), 'متضاف')
     assert.ok(src.includes('computeStreamingSidecar'), 'الدالة مستخدمة')
+})
+
+/* ---------- 🎨 Watermark + 🆕 make + ⚡ server ---------- */
+console.log('\n🎨 الووترمارك 😎 by ahmed:')
+
+test('ملف الووترمارك موجود ومقاسه صح', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/corners/wm-512.png')
+    assert.ok(buf.length > 1000, 'الملف مش فاضي')
+    assert.strictEqual(buf.toString('ascii', 1, 4), 'PNG', 'PNG صحيح')
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
+    assert.strictEqual(w, 512, 'العرض 512')
+    assert.strictEqual(h, 512, 'الارتفاع 512')
+})
+
+test('كل مقاسات السلّم ليها corner جاهز', async () => {
+    const fs = await import('node:fs/promises')
+    for (const size of [512, 480, 448, 400, 384, 320]) {
+        const buf = await fs.readFile(`./assets/corners/wm-${size}.png`)
+        assert.strictEqual(buf.readUInt32BE(16), size, `عرض ${size}`)
+        assert.strictEqual(buf.readUInt32BE(20), size, `ارتفاع ${size}`)
+    }
+})
+
+test('الووترمارك شفاف (فيه alpha channel)', async () => {
+    const fs = await import('node:fs/promises')
+    const buf = await fs.readFile('./assets/corners/wm-512.png')
+    const colorType = buf[25]
+    assert.ok(colorType === 6 || colorType === 4, `PNG color type ${colorType} لازم يكون RGBA`)
+})
+
+test('الووترمارك في الكود مش overlay بطيء', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('getCornerPng'), 'بيستخدم corner معدة مسبقاً')
+    assert.ok(src.includes('eof_action=repeat'), 'الصورة الثابتة تتكرر')
+    // ⚠️ format=auto في overlay بيعمل hang
+    assert.ok(!src.includes('overlay=0:0:format=auto'), 'ممنوع format=auto')
+})
+
+/* ---------- 🆕 الأمر make ---------- */
+console.log('\n🆕 الأمر make:')
+
+test('COMMANDS.sticker فيه make الأول', async () => {
+    const { COMMANDS } = await import('./lib/handler.js')
+    assert.strictEqual(COMMANDS.sticker[0], 'make', 'make لازم يكون أول كلمة')
+    assert.ok(COMMANDS.sticker.includes('ahmed'), 'ahmed لسه شغال كتنويع')
+    assert.ok(COMMANDS.sticker.includes('ستيكر'), 'النسخة العربية شغالة')
+})
+
+test('detectCommand: /make', async () => {
+    const { detectCommand } = await import('./lib/handler.js')
+    assert.strictEqual(detectCommand('/make').command, 'sticker')
+    assert.strictEqual(detectCommand('make').command, 'sticker')
+    assert.strictEqual(detectCommand('/MAKE').command, 'sticker')
+    assert.strictEqual(detectCommand('/make  anything').command, 'sticker')
+})
+
+test('detectCommand: /ahmed لسه شغال', async () => {
+    const { detectCommand } = await import('./lib/handler.js')
+    assert.strictEqual(detectCommand('/ahmed').command, 'sticker')
+})
+
+test('MENU فيه /make مش /ahmed', async () => {
+    const { MENU_TEXT } = await import('./lib/handler.js')
+    assert.ok(MENU_TEXT.includes('{p}make'), 'القائمة فيها make')
+    assert.ok(!MENU_TEXT.includes('{p}ahmed'), 'القائمة مش فيها ahmed كأمر')
+    assert.ok(MENU_TEXT.includes('اسم ahmed'), 'بتذكر التوقيع')
+})
+
+/* ---------- ⚡ تحسينات السيرفر ---------- */
+console.log('\n⚡ تحسينات السيرفر:')
+
+test('getEncoderStats بيرجع إحصاءات', async () => {
+    const { getEncoderStats } = await import('./lib/soundSticker.js')
+    const st = getEncoderStats()
+    assert.ok(typeof st.activeJobs === 'number')
+    assert.ok(st.concurrency >= 1, 'concurrency صالح')
+    assert.ok(typeof st.cacheSize === 'number')
+    assert.ok(st.watermark === true, 'الووترمارك مفتوح افتراضيًا')
+})
+
+test('concurrency بيحد المعالجة المتوازية', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('acquireSlot'), 'فيه تحديد توازي')
+    assert.ok(src.includes('releaseSlot'), 'وبيفك القفل')
+    assert.ok(src.includes('CONCURRENCY'), 'متغير بيئة')
+})
+
+test('cache بيشتغل على نفس الفيديو', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('_resultCache'), 'فيه cache')
+    assert.ok(src.includes('CACHE_TTL_MS'), 'TTL')
+    assert.ok(src.includes('cacheGet'), 'بيقرأ')
+    assert.ok(src.includes('cacheSet'), 'وبيكتب')
+})
+
+test('timing بيتقاس لكل مرحلة', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('[timing]'), 'سطر timing')
+    assert.ok(src.includes('تنزيل'), 'تنزيل')
+    assert.ok(src.includes('ترميز'), 'ترميز')
+})
+
+test('health server في index.js', async () => {
+    const fs = await import('node:fs/promises')
+    const src = await fs.readFile('./index.js', 'utf8')
+    assert.ok(src.includes('/health'), 'endpoint')
+    assert.ok(src.includes('HEALTH_PORT'), 'متغير بيئة')
+    assert.ok(src.includes('getEncoderStats'), 'بيعرض الإحصاءات')
 })
 
 /* ================================================================== */
