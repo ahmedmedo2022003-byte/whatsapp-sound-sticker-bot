@@ -371,17 +371,17 @@ test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات',
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
     assert.strictEqual(st.stickerName, 'by ahmed')
-    assert.strictEqual(st.signature, true, 'التوقيع مفتوح')
+    assert.strictEqual(st.signature, false, 'التوقيع مقفول افتراضيًا (أسرع)')
 })
 
-test('✍️ التوقيع 😎 by ahmed 🔥 مرسوم على الصورة', async () => {
+test('✍️ التوقيع متاح بس مقفول افتراضيًا (للسرعة)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('getSignaturePng'), 'بيحمّل صورة التوقيع')
-    assert.ok(src.includes('SIGNATURE_ENABLED'), 'متغير تشغيل/إيقاف')
-    assert.ok(src.includes('watermark2.png'), 'الصورة الجديدة')
-    // لازم accessibilityLabel كمان (مش بديل، إضافة)
-    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم في metadata كمان')
+    assert.ok(src.includes("SIGNATURE === 'true'"), 'مقفول افتراضيًا')
+    assert.ok(src.includes('getSignaturePng'), 'الصورة المتاحة')
+    assert.ok(src.includes('watermark2.png'), 'الملف موجود')
+    // الاسم في metadata كمان
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'metadata')
 })
 
 test('ملف التوقيع موجود وأبعاده صح', async () => {
@@ -1313,17 +1313,17 @@ test('الاسم الافتراضي Ahmed ومظبوط في الإعدادات',
     const { getEncoderStats } = await import('./lib/soundSticker.js')
     const st = getEncoderStats()
     assert.strictEqual(st.stickerName, 'by ahmed')
-    assert.strictEqual(st.signature, true, 'التوقيع مفتوح')
+    assert.strictEqual(st.signature, false, 'التوقيع مقفول افتراضيًا (أسرع)')
 })
 
-test('✍️ التوقيع 😎 by ahmed 🔥 مرسوم على الصورة', async () => {
+test('✍️ التوقيع متاح بس مقفول افتراضيًا (للسرعة)', async () => {
     const fs = await import('node:fs/promises')
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
-    assert.ok(src.includes('getSignaturePng'), 'بيحمّل صورة التوقيع')
-    assert.ok(src.includes('SIGNATURE_ENABLED'), 'متغير تشغيل/إيقاف')
-    assert.ok(src.includes('watermark2.png'), 'الصورة الجديدة')
-    // لازم accessibilityLabel كمان (مش بديل، إضافة)
-    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'الاسم في metadata كمان')
+    assert.ok(src.includes("SIGNATURE === 'true'"), 'مقفول افتراضيًا')
+    assert.ok(src.includes('getSignaturePng'), 'الصورة المتاحة')
+    assert.ok(src.includes('watermark2.png'), 'الملف موجود')
+    // الاسم في metadata كمان
+    assert.ok(src.includes('stickerMessage.accessibilityLabel'), 'metadata')
 })
 
 test('ملف التوقيع موجود وأبعاده صح', async () => {
