@@ -1939,3 +1939,38 @@ test('🔧 ensure-ffmpeg مبيستخدمش /tmp (بيتمسح)', async () => {
     assert.ok(!/TMP="\/tmp/.test(src), 'ممنوع /tmp — بيت مسح بين المحاولات')
     assert.ok(src.includes('$(pwd)'), 'لازم مجلد جوه المشروع')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 📄 ملف .env لازم يتقرأ
+ *
+ * المشروع بيقول «انسخ .env.example لـ.env وعدّل» — لكن مفيش أي كود
+ * كان بيقرا الملف. لا dotenv ولا --env-file. يعني كل تعديل في .env
+ * كان بيضيع والبوت بيقرا process.env بس.
+ *
+ * وكمان: متغيرات المنصة (Bot-Hosting/Render) لازم تكسب على .env،
+ * وإلا ملف قديم مرفوع مع الكود هيلغي إعدادات اللوحة.
+ * ══════════════════════════════════════════════════════════════════ */
+test('📄 index.js بيحمّل .env', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./index.js', 'utf8')
+    assert.ok(src.includes('process.loadEnvFile'), 'لازم يستخدم loadEnvFile المدمج')
+    assert.ok(src.includes('function loadDotEnv'), 'لازم يكون فيه دالة تحميل')
+})
+
+test('📄 متغيرات المنصة بتكسب على .env', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./index.js', 'utf8')
+    const block = src.slice(src.indexOf('function loadDotEnv'))
+    assert.ok(block.includes('platformVars'), 'لازم يحفظ متغيرات المنصة')
+    assert.ok(block.includes('process.env[k] = v'), 'لازم يرجّعها فوق الملف')
+})
+
+test('📄 .env.example بيطابق الافتراضيات الفعلية', async () => {
+    const fsMod = await import('node:fs/promises')
+    const env = await fsMod.readFile('./.env.example', 'utf8')
+    assert.ok(/^WEBP_LEVEL=2$/m.test(env), 'WEBP_LEVEL لازم 2 (كان 1 قديم)')
+    assert.ok(/^OPUS_LEVEL=0$/m.test(env))
+    assert.ok(/^SIGNATURE=false$/m.test(env))
+    assert.ok(/^STICKER_PACK_ENABLED=false$/m.test(env))
+})

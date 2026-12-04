@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v2.9.7
+ *  WhatsApp Sound Sticker Bot  v2.9.8
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -35,6 +35,57 @@ import http from 'node:http'
 import { handleMessage as routeMessage } from './lib/handler.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+/* ══════════════════════════════════════════════════════════════════
+ * 📄 تحميل .env — كان ناقص تمامًا
+ *
+ * المشكلة اللي اكتُشفت: المشروع بيوثّق .env.example ويقول
+ * «انسخه لـ.env وعدّل»، لكن مفيش أي كود بيقرا الملف ده. لا dotenv
+ * ولا --env-file. يعني أي حد يعدّل .env كان بيعدّله على الفاضي —
+ * البوت بيقرا process.env بس.
+ *
+ * إصلاح خفيف: Node 20.12+ فيه process.loadEnvFile مدمج، فمش
+ * محتاجين مكتبة إضافية وزنها 15KB.
+ *
+ * ⚠️ الأهم: متغيرات البيئة الحقيقية بتكسب دايمًا. على Bot-Hosting
+ * وRender وغيرهم بتحط القيم في لوحة المنصة، ولازم مايتلغوش من
+ * ملف .env قديم مرفوع مع الكود.
+ *
+ * process.loadEnvFile بتحط القيم في process.env فعلًا وتغلب أي
+ * قيمة موجودة — فبنلف حولها: بنحفظ اللي موجود، نشيله، نحمّل
+ * الملف، وبعدين نرجّع الأصلي فوقه.
+ * ══════════════════════════════════════════════════════════════════ */
+function loadDotEnv() {
+    const envPath = path.join(__dirname, '.env')
+    try {
+        if (!fs.existsSync(envPath)) return null
+    } catch { return null }
+
+    if (typeof process.loadEnvFile !== 'function') return null
+
+    try {
+        // نحفظ متغيرات المنصة الحقيقية
+        const platformVars = {}
+        for (const key of Object.keys(process.env)) {
+            platformVars[key] = process.env[key]
+        }
+
+        process.loadEnvFile(envPath)
+
+        // نرجّع متغيرات المنصة فوق أي حاجة في الملف
+        const fromFile = Object.keys(process.env).filter((k) => !(k in platformVars))
+        for (const [k, v] of Object.entries(platformVars)) {
+            process.env[k] = v
+        }
+
+        return { loaded: fromFile.length, path: envPath }
+    } catch (e) {
+        console.warn(`[env] ⚠️  مش قادر أقرا .env: ${e?.message}`)
+        return null
+    }
+}
+
+const dotEnvInfo = loadDotEnv()
 
 /* ------------------------------------------------------------------ */
 /*  Config                                                            */
@@ -455,7 +506,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '2.9.7',
+                version: '2.9.8',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -489,7 +540,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v2.9.7
+  🎬 WhatsApp Sound Sticker Bot  v2.9.8
 ${line}
   Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
   Debug    : DEBUG=true npm start   (shows every incoming message)
@@ -583,6 +634,28 @@ ${line}
   🖥️  الجهاز: ${cores} نواة · ${ramGB}GB رام
       ${model}
       الأداء: ${verdict}
+${line}`)
+    } catch { }
+})()
+
+/* ══════════════════════════════════════════════════════════════════
+ * 📄 من فين جت الإعدادات؟ — بيبان عند الإقلاع
+ *
+ * عشان تعرف بسرعة لو .env مش مقروء أو لو متغيرات المنصة غلبت.
+ * ده اللي كان بيخلي «عدّلت .env ومفيش حاجة اتغيرت» يحصل من غير سبب واضح.
+ * ══════════════════════════════════════════════════════════════════ */
+;(function printEnvSource() {
+    try {
+        const source = dotEnvInfo
+            ? `.env (${dotEnvInfo.loaded} متغير) + متغيرات المنصة`
+            : 'متغيرات المنصة فقط (مفيش .env)'
+
+        const show = (k, d = '—') => `${k}=${process.env[k] ?? d}`
+        console.log(`
+${line}
+  📄 الإعدادات: ${source}
+      ${show('WEBP_LEVEL', '2')} · ${show('OPUS_LEVEL', '0')} · ${show('SIGNATURE', 'false')}
+      ${show('PHONE_NUMBER')} · ${show('STICKER_PACK_ENABLED', 'false')}
 ${line}`)
     } catch { }
 })()
