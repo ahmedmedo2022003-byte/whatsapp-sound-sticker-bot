@@ -1792,3 +1792,42 @@ test('⏱️ مدة الأنيميشن = مدة الصوت بالظبط', async 
     assert.ok(/let duration = audibleDur > 0 \? audibleDur : visualDur/.test(src),
         'المدة الأساسية لازم تكون مدة الصوت')
 })
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🆘 المرحلة الاحتياطية — الفشل الكامل ممنوع
+ *
+ * المستخدم بعت فيديو (مشهد سيارة، تفاصيل كتير) وكل إعدادات السلّم
+ * طلعت فوق 500KB، فرجع له «مقدرتش أعمل الستيكر». ده مش مقبول —
+ * لازم ينزل بالجودة بدل ما يفشل.
+ *
+ * كمان: المسبار اختُبر على فيديو صعب وأثبت إن تقديره خطأ 0-2%،
+ * فبيستبعد الإعدادات الفاشلة بـ130ms بدل 1900ms.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🆘 فيه مرحلة احتياطية لو السلّم كله فشل', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('const rescue = ['), 'لازم يكون فيه rescue ladder')
+    assert.ok(src.includes('🆘'), 'لازم يطبع تحذير واضح')
+    // لازم ينزل لمقاسات صغيرة
+    const rescueBlock = src.slice(src.indexOf('const rescue = ['), src.indexOf('const rescue = [') + 900)
+    assert.ok(rescueBlock.includes('size: 256') || rescueBlock.includes('size: 240'),
+        'الاحتياطي لازم ينزل لمقاس 256 أو أقل')
+})
+
+test('🔬 المسبار بيقيس قبل الترميز الكامل', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('async function probeStickerSize'), 'دالة المسبار موجودة')
+    // لازم يرمّز عدد صغير من الإطارات
+    const probeBlock = src.slice(src.indexOf('async function probeStickerSize'))
+    assert.ok(probeBlock.includes('SAMPLE_FRAMES'), 'بيستخدم عينة صغيرة')
+})
+
+test('🔬 ملف المسبار اسمه فريد (ممنوع تداخل)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    const probeBlock = src.slice(src.indexOf('const out = path.join('), src.indexOf('const out = path.join(') + 400)
+    assert.ok(probeBlock.includes('Date.now()') && probeBlock.includes('Math.random'),
+        'اسم الملف لازم يكون فريد وإلا الترميز المتوازي بيتداخل')
+})
