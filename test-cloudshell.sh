@@ -14,6 +14,12 @@ REPO="https://github.com/ahmedmedo2022003-byte/whatsapp-sound-sticker-bot.git"
 DIR="$HOME/whatsapp-sound-sticker-bot"
 PHONE="${PHONE_NUMBER:-201279113055}"
 
+# ⚠️ مهم: قبل أي حاجة، اطلع من أي مجلد ممسوح.
+# لو المستخدم عمل  rm -rf ~/whatsapp-sound-sticker-bot  وهو جواه،
+# الـshell بيفضل معلّق في مجلد مش موجود و git/npm بيفشلوا بـ
+# "getcwd: cannot access parent directories".
+cd "$HOME" 2>/dev/null || cd / 2>/dev/null || true
+
 echo ""
 echo "════════════════════════════════════════"
 echo "  🧪 اختبار البوت على Cloud Shell"
@@ -54,12 +60,18 @@ echo "       ✅ node $(node -v)"
 
 # ── 3. البوت ──
 echo "[3/4] 📥 تنزيل البوت..."
-if [ -d "$DIR" ]; then
-    cd "$DIR" && git pull -q origin main 2>/dev/null || true
+if [ -d "$DIR/.git" ]; then
+    if ! ( cd "$DIR" && git pull -q origin main 2>/dev/null ); then
+        echo "       تحديث فشل — إعادة استنساخ نظيف"
+        cd "$HOME"
+        rm -rf "$DIR"
+        git clone -q "$REPO" "$DIR"
+    fi
 else
+    rm -rf "$DIR"
     git clone -q "$REPO" "$DIR"
-    cd "$DIR"
 fi
+cd "$DIR" || { echo "❌ مش قادر أدخل $DIR"; exit 1; }
 npm install --omit=dev --no-audit --no-fund > /dev/null 2>&1
 echo "       ✅ جاهز"
 
