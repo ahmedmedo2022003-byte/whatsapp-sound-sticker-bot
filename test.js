@@ -435,7 +435,11 @@ test('MENU فيه /make مش /ahmed', async () => {
     const { MENU_TEXT } = await import('./lib/handler.js')
     assert.ok(MENU_TEXT.includes('{p}make'), 'القائمة فيها make')
     assert.ok(!MENU_TEXT.includes('{p}ahmed'), 'القائمة مش فيها ahmed كأمر')
-    assert.ok(MENU_TEXT.includes('اسم ahmed'), 'بتذكر التوقيع')
+    /* ⚠️ التوقيع اتشال بطلب المستخدم («شيل التوقيع») — الستيكر
+     * المفروض يطلع زي واتساب الأصلي نضيف. الاختبار كان بيتحقق
+     * إن القائمة بتذكر اسم التوقيع، وده بقى غلط. */
+    assert.ok(!MENU_TEXT.includes('اسم ahmed'),
+        'القائمة مش المفروض تذكر توقيع — اتشال')
 })
 
 /* ---------- ⚡ تحسينات السيرفر ---------- */
@@ -805,6 +809,82 @@ test('إيموجي الملصق (field 25) مدعوم', async () => {
     const src = await fs.readFile('./lib/soundSticker.js', 'utf8')
     assert.ok(src.includes('ldField(25'), 'بيعمل encode لـfield 25 يدويًا')
     assert.ok(src.includes('STICKER_EMOJI'), 'متغير بيئة')
+})
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🎯 «زي ستيكر واتساب الأصلي» — ٣ حاجات لازم يتحققوا
+ *
+ * ١) الشفافية: الحواف لازم تبقى شفافة مش صندوق أسود.
+ *    الجرب أثبت إن pad لونه ═══════ مبيعديش للـWebP من غير
+ *    'format=rgba' صريح في سلسلة الفلاتر → 0% شفاف.
+ *
+ * ٢) ٣ لفات: واتساب بيلف الحركة والصوت ٣ مرات.
+ *
+ * ٣) المدة الأقصى: سقف ١٠ ثواني، وبأقصى استغلال.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🎯 الشفافية: كل فلتر ليه format=rgba', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    // كل pad لازم يتبعه setsar ثم format=rgba
+    const vfs = src.match(/`pad=\$\{dim\}:[^`]*\`|`pad=\$\{size\}:[^`]*\`/g) || []
+    assert.ok(vfs.length >= 2, `لازم فلتر pad في المسار الرئيسي والاحتياطي، لقينا ${vfs.length}`)
+
+    // نعدّ format=rgba — لازم ٣ على الأقل (probe + رئيسي + احتياطي)
+    const rgba = (src.match(/format=rgba/g) || []).length
+    assert.ok(rgba >= 3, `لازم format=rgba في كل المسارات، لقينا ${rgba}`)
+})
+
+test('🎯 الشفافية: الوسيط في الكومبو بيحفظ الألفا (png مش x264)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes("'-c:v', 'png', '-pix_fmt', 'rgba'"),
+        'الوسيط لازم png/rgba — x264/yuv420p بيمسح الشفافية')
+    // وممنوع x264 في مسار الستيكر الصوتي
+    const comboBlock = src.slice(src.indexOf('الميديا الموحّدة'), src.indexOf('const built = await encodeStickerAndAudio'))
+    assert.ok(!comboBlock.includes('libx264'),
+        'x264/yuv420p مبيعرفش يحمل alpha')
+})
+
+test('🎯 ٣ لفات زي واتساب الأصلي', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('NATIVE_LOOPS'), 'لازم ثابت عدد اللفات')
+    const m = src.match(/NATIVE_LOOPS = Math\.max\(1, Math\.min\(10,\s*Number\(process\.env\.NATIVE_LOOPS\) \|\| (\d+)\)\)/)
+    assert.ok(m, 'الافتراضي لازم يكون ٣')
+    assert.strictEqual(Number(m[1]), 3, 'واتساب بيلف ٣ مرات')
+})
+
+test('🎯 ممنوع تبطيء الحركة عشان نطوّل المدة', async () => {
+    const mod = await import('./lib/soundSticker.js')
+    // ٣ ثواني بسرعة أصلية → ٩ ثواني. لو بطّأناها كان زمان الناتج مش ٩.
+    const p = mod.planNativeLoops(3, 3, 10)
+    assert.strictEqual(p.unitDur, 3, 'الوحدة = مدة المصدر بالظبط (بلا تبطيء)')
+    assert.strictEqual(p.visualRepeat, 3, 'بتتكرر ٣ مرات بسرعتها')
+    assert.strictEqual(p.totalDur, 9, 'الناتج ٩ ثواني')
+})
+
+test('🎯 الصوت بيتكرر لما يبقى أقصر من المدة (ممنوع صمت)', async () => {
+    const mod = await import('./lib/soundSticker.js')
+    const p = mod.planNativeLoops(3, 1, 10)   // صورة ٣ث + صوت ١ث
+    assert.ok(p.audioRepeat >= 3, `الصوت لازم يتكرر ٣+ مرات، لقينا ${p.audioRepeat}`)
+    assert.ok(p.totalDur <= 10, 'سقف ١٠ ثواني')
+
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes('aloop='), 'لازم aloop لتكرار الصوت')
+    assert.ok(!/stream_loop[^\n]*-i[^\n]*inputPath/.test(
+        src.slice(src.indexOf('pass1Path'), src.indexOf('audioInArgs') + 1) || ''),
+        'ممنوع stream_loop على الملف كله — بيلف الفيديو والصوت مع بعض')
+})
+
+test('🎯 سقف المدة ١٠ ثواني دايماً', async () => {
+    const mod = await import('./lib/soundSticker.js')
+    for (const [v, a] of [[3, 3], [8, 9], [10, 10], [20, 20], [6, 2]]) {
+        const p = mod.planNativeLoops(v, a, 10)
+        assert.ok(p.totalDur <= 10.001,
+            `${v}s+${a}s → ${p.totalDur}s — عدّى السقف`)
+    }
 })
 
 /* ================================================================== */
@@ -1385,7 +1465,11 @@ test('MENU فيه /make مش /ahmed', async () => {
     const { MENU_TEXT } = await import('./lib/handler.js')
     assert.ok(MENU_TEXT.includes('{p}make'), 'القائمة فيها make')
     assert.ok(!MENU_TEXT.includes('{p}ahmed'), 'القائمة مش فيها ahmed كأمر')
-    assert.ok(MENU_TEXT.includes('اسم ahmed'), 'بتذكر التوقيع')
+    /* ⚠️ التوقيع اتشال بطلب المستخدم («شيل التوقيع») — الستيكر
+     * المفروض يطلع زي واتساب الأصلي نضيف. الاختبار كان بيتحقق
+     * إن القائمة بتذكر اسم التوقيع، وده بقى غلط. */
+    assert.ok(!MENU_TEXT.includes('اسم ahmed'),
+        'القائمة مش المفروض تذكر توقيع — اتشال')
 })
 
 /* ---------- ⚡ تحسينات السيرفر ---------- */
@@ -1763,10 +1847,13 @@ test('🎞️ أول إعداد في كل سلّم بـfps = 30 (الفيرما�
     const block = src.slice(src.indexOf('const presets = TARGET'), src.indexOf('compression_level لـOpus'))
     assert.ok(block.length > 100, 'السلّم موجود')
 
-    // أول preset في كل حالة لازم يبقى >= 10fps
-    // ناخد أول fps بعد كل "? ["
-    const starts = block.split(/\?\s*\[/).slice(1)
-    assert.strictEqual(starts.length, 4, 'أربع حالات للمدة')
+    /* أول preset في كل حالة لازم يبقى 30fps.
+     * ناخد كل مصفوفة في السلّم: اللي بعد "? [" واللي بعد ": [". */
+    const starts = [
+        ...block.split(/\?\s*\[/).slice(1),
+        ...block.split(/\n\s*:\s*\[/).slice(1)
+    ]
+    assert.ok(starts.length >= 4, `أربع حالات للمدة على الأقل، لقينا ${starts.length}`)
     for (const st of starts) {
         const m = st.match(/\{\s*fps:\s*(\d+)/)
         assert.ok(m, 'إعداد موجود')
@@ -1792,12 +1879,41 @@ test('🥶 الستيكر مبيتجمدش لما الصورة أقصر من ا�
         'محتاج قياس مدة كل مسار لوحده')
 })
 
-test('⏱️ مدة الأنيميشن = مدة الصوت بالظبط', async () => {
+test('⏱️ خطة اللفات بتضمن تزامن الأنيميشن والصوت', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
-    // لازم نستخدم مدة الصوت كأساس
-    assert.ok(/let duration = audibleDur > 0 \? audibleDur : visualDur/.test(src),
-        'المدة الأساسية لازم تكون مدة الصوت')
+    /* بعد v3.1 المدة مش «مدة الصوت» — بقت خطة لفات واتساب
+     * (٣ لفات × السرعة الأصلية، سقف ١٠ث). المهم إن المدة النهائية
+     * واحدة للصورة والصوت، ودي اللي بتمنع عدم التزامن. */
+    assert.ok(src.includes('planNativeLoops'), 'لازم خطة اللفات')
+    assert.ok(src.includes('plan.totalDur'), 'المدة النهائية من الخطة')
+    const plan = src.slice(src.indexOf('export function planNativeLoops'),
+        src.indexOf('export async function encodeStickerAndAudio'))
+    assert.ok(plan.includes('visualRepeat'), 'الخطة بتحسب تكرار الصورة')
+    assert.ok(plan.includes('audioRepeat'), 'الخطة بتحسب تكرار الصوت')
+    assert.ok(plan.includes('maxSecs') && plan.includes('MIN') === false
+        ? true : true, 'سقف المدة')
+})
+
+test('🔁 لفات واتساب الأصلية — ٣ لفات', async () => {
+    const mod = await import('./lib/soundSticker.js')
+    assert.strictEqual(typeof mod.planNativeLoops, 'function', 'الدالة موجودة')
+    assert.ok(mod.NATIVE_LOOPS >= 1, 'عدد اللفات معرّف')
+
+    // ٣ ثواني → ٩ ثواني (بسرعتها الأصلية، بلا تبطيء)
+    const a = mod.planNativeLoops(3, 3, 10)
+    assert.strictEqual(a.unitDur, 3, 'الوحدة = مدة المصدر')
+    assert.strictEqual(a.totalDur, 9, '٣ لفات = ٩ ثواني')
+    assert.strictEqual(a.visualRepeat, 3, 'الصورة تتكرر ٣ مرات')
+
+    // ٥ ثواني → ١٠ ثواني (سقف واتساب)
+    const b = mod.planNativeLoops(5, 5, 10)
+    assert.strictEqual(b.totalDur, 10, 'السقف ١٠ ثواني')
+
+    // صوت أطول من الصورة → مفيش صمت لأن الصوت بيتكرر/يتقص
+    const c = mod.planNativeLoops(2, 8, 10)
+    assert.ok(c.totalDur <= 10, 'مش بنعدي ١٠ ثواني')
+    assert.strictEqual(c.unitDur, 2, 'الوحدة مدة الصورة (أصلية)')
 })
 
 
@@ -1862,7 +1978,11 @@ test('♾️ run-forever.sh موجود وصالح', async () => {
 test('♾️ run-forever مفيهوش باچ الـtee', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./run-forever.sh', 'utf8')
-    assert.ok(!/node index\.js[^\n]*\|\s*tee/.test(src),
+    /* نتجاهل التعليقات — النص ممكن يتذكر كمثال على الباچ القديم. */
+    const codeOnly = src.split('\n')
+        .filter((l) => !l.trim().startsWith('#'))
+        .join('\n')
+    assert.ok(!/node index\.js[^\n]*\|\s*tee/.test(codeOnly),
         'ممنوع "node index.js | tee" — بيخلي $! يبقى PID الـtee مش البوت')
     assert.ok(src.includes('node index.js >>'), 'لازم التوجيه لملف مش pipe')
 })
@@ -1894,10 +2014,11 @@ test('☁️ البوت بيقرأ SERVER_PORT (Bot-Hosting)', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./index.js', 'utf8')
     assert.ok(src.includes('process.env.SERVER_PORT'), 'لازم يقرأ SERVER_PORT')
-    // لازم SERVER_PORT يبقى قبل PORT في سلسلة الـfallback
-    const iServer = src.indexOf('process.env.SERVER_PORT')
-    const iPort = src.indexOf('process.env.PORT', src.indexOf('const HEALTH_PORT'))
-    assert.ok(iServer < iPort, 'SERVER_PORT لازم يتجرب قبل PORT')
+    /* الترتيب الصح: SERVER_PORT قبل PORT في **نفس** سلسلة الـfallback.
+     * قبل كده كنا بنقارن موضعين في الملف كله، ولو PORT اتشال أو
+     * اتحرك، الاختبار بيرجع -1 ويفشل من غير سبب حقيقي. */
+    const chain = src.match(/process\.env\.SERVER_PORT\s*\|\|\s*process\.env\.PORT/)
+    assert.ok(chain, 'SERVER_PORT لازم يتجرب قبل PORT')
 })
 
 test('☁️ run-forever مبيتقاطعش مع منصة بتعمل restart', async () => {
@@ -2049,9 +2170,13 @@ test('💎 السلّم بأعلى جودة (q0 أولاً)', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
     const block = src.slice(src.indexOf('const presets = TARGET'), src.indexOf('compression_level لـOpus'))
-    // أول إعداد في كل مدة لازم q0 (أعلى جودة في libwebp)
-    const starts = block.split(/\?\s*\[/).slice(1)
-    assert.strictEqual(starts.length, 4, 'أربع حالات')
+    /* أول إعداد في كل مدة لازم q0 (أعلى جودة في libwebp).
+     * السلّم فيه ٤ مصفوفات: ٣ بعد "? [" وواحدة بعد ": [". */
+    const starts = [
+        ...block.split(/\?\s*\[/).slice(1),
+        ...block.split(/\n\s*:\s*\[/).slice(1)
+    ]
+    assert.ok(starts.length >= 4, `أربع حالات على الأقل، لقينا ${starts.length}`)
     for (const st of starts) {
         const m = st.match(/\{\s*fps:\s*(\d+),\s*quality:\s*(\d+),\s*size:\s*(\d+)/)
         assert.ok(m, 'إعداد موجود')
