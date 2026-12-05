@@ -1732,9 +1732,16 @@ test('🛡️ index.js بيتحمّل بدون أخطاء وقت التحميل'
 test('🎬 fps بيتحسب عند الديكود مش في الـfilter', async () => {
     const fsMod = await import('node:fs/promises')
     const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
-    // لازم -r قبل -i
-    assert.ok(src.includes("['-r', String(preset.fps), '-i', inputPath]"),
-        'محتاج -r قبل -i (ديكود أسرع)')
+    /* ⚠️ اتغيّر في v3.0: -r قبل -i **ممنوع** الآن.
+     *
+     * كنا بنستخدمه للسرعة، لكنه بيغيّر **توقيت** الإطارات مش بيكررها:
+     * مدخل 25fps + هدف 30fps → 75 إطار × (1/30) = 2.50s بدل 3.00s.
+     * الفيديو بيبقى أسرع من الصوت = عدم تزامن.
+     *
+     * المستخدم فضّل الجودة والصح على السرعة، فشلناه.
+     */
+    assert.ok(!src.includes("'-r', String(preset.fps), '-i'"),
+        'ممنوع -r قبل -i — بيقصّر المدة ويخرب التزامن')
     // ولازم -r على المخرج (مدة الإطار الصح)
     assert.match(src, /'-r', String\(preset\.fps\),\s*\/\/ مدة الإطار/,
         'محتاج -r على المخرج عشان المدة')
@@ -2000,4 +2007,54 @@ test('🛡️ .env.example بيحذّر من HEALTH_PORT على المنصات',
     assert.ok(env.includes('SERVER_PORT'), 'لازم يشرح SERVER_PORT')
     assert.ok(env.includes('متحطهوش') || env.includes('لو حطيته هنا هيتغلب'),
         'لازم يحذّر إن HEALTH_PORT بيتغلب على بورت المنصة')
+})
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🎨 ستيكر + 🎵 صوت → ستيكر صوتي
+ *
+ * المستخدم طلب: «عاوز أضيف اني ابعت استيكر واضيف عليه الصوت
+ * وتعملو ستيكر صوتي».
+ *
+ * اكتشفنا أثناء التنفيذ إن ffmpeg-static **مش بيقرا الستيكرات
+ * المتحركة**: بيقول "skipping unsupported chunk: ANIM/ANMF" وبيدي
+ * صفر إطار. الحل: sharp (موجود مع baileys) بيفكهم صح.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🎨 دوال البحث عن الستيكر والصوت موجودة', async () => {
+    const mod = await import('./lib/soundSticker.js')
+    assert.strictEqual(typeof mod.findStickerMessage, 'function', 'findStickerMessage')
+    assert.strictEqual(typeof mod.findAudioSource, 'function', 'findAudioSource')
+    assert.strictEqual(typeof mod.stickerPlusAudioToSoundSticker, 'function', 'الدالة الرئيسية')
+})
+
+test('🎨 الستيكر بيتفك بـsharp مش بـffmpeg', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    assert.ok(src.includes("animated: true"), 'لازم يقرا الستيكر متحرك')
+    assert.ok(src.includes('pageHeight'), 'لازم يفك الإطارات المكدّسة')
+    assert.ok(src.includes('skipping unsupported chunk') || src.includes('ANIM/ANMF'),
+        'لازم يكون موثّق إن ffmpeg مش بيدعم ANIM/ANMF')
+})
+
+test('🎨 الـhandler بيفحص الستيكر قبل الفيديو', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/handler.js', 'utf8')
+    const iSticker = src.indexOf('findStickerMessage(msg)')
+    const iVideo = src.indexOf('findVideoMessage(msg)', src.indexOf("if (cmd === 'sticker')"))
+    assert.ok(iSticker > 0, 'البحث عن الستيكر موجود')
+    assert.ok(iSticker < iVideo, 'الستيكر لازم يتفحص قبل الفيديو وإلا مش هيتشاف')
+})
+
+test('💎 السلّم بأعلى جودة (q0 أولاً)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    const block = src.slice(src.indexOf('const presets = TARGET'), src.indexOf('compression_level لـOpus'))
+    // أول إعداد في كل مدة لازم q0 (أعلى جودة في libwebp)
+    const starts = block.split(/\?\s*\[/).slice(1)
+    assert.strictEqual(starts.length, 4, 'أربع حالات')
+    for (const st of starts) {
+        const m = st.match(/\{\s*fps:\s*(\d+),\s*quality:\s*(\d+),\s*size:\s*(\d+)/)
+        assert.ok(m, 'إعداد موجود')
+        assert.strictEqual(Number(m[2]), 0, `أول إعداد لازم quality=0 (أعلى جودة)، لقينا ${m[2]}`)
+    }
 })
