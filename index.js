@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v3.1.0
+ *  WhatsApp Sound Sticker Bot  v3.2.0
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 import { assertFfmpeg, FFMPEG_BIN, getEncoderStats } from './lib/soundSticker.js'
 import http from 'node:http'
 import { handleMessage as routeMessage } from './lib/handler.js'
+import { ReminderStore, startReminderScheduler } from './lib/reminders.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -116,6 +117,16 @@ try {
 function persistSeen() {
     try { fs.writeFileSync(SEEN_FILE, JSON.stringify([...seenUsers])) } catch { }
 }
+
+/* ------------------------------------------------------------------ */
+/*  📅 التذكيرات                                                       */
+/* ------------------------------------------------------------------ */
+/*
+ * المخزن في data/reminders.json — على القرص الدائم.
+ * ⚠️ مهم: المجلد لازم يبقى موجود في المشروع وله صلاحية كتابة.
+ */
+const REMINDER_FILE = path.join(__dirname, 'data', 'reminders.json')
+const reminders = new ReminderStore(REMINDER_FILE, console)
 
 /* ------------------------------------------------------------------ */
 /*  Logger                                                            */
@@ -205,6 +216,15 @@ let conflictCount = 0
 
 async function start(phoneArg) {
     fs.mkdirSync(SESSION_DIR, { recursive: true })
+
+    /* 📅 تحميل المواعيد المحفوظة — لازم قبل استقبال أي رسالة،
+     * وإلا أول /exam هيلاقي المخزن فاضي ويضيع اللي قبلها. */
+    await reminders.load()
+    const _nExams = reminders.listExams().length
+    const _nGroups = reminders.listGroups().length
+    if (_nExams || _nGroups) {
+        console.log(`[reminders] 📂 اتحمّل: ${_nExams} موعد · ${_nGroups} جروب`)
+    }
 
     const phone = (phoneArg || '').replace(/[^0-9]/g, '')
     const usePairing = Boolean(phone)
@@ -386,6 +406,7 @@ ${line}
                     botJid: sock.user?.id,
                     seenUsers,
                     persistSeen,
+                    reminders,
                     log: DEBUG ? log : () => { }
                 })
 
@@ -401,12 +422,40 @@ ${line}
         }
     })
 
+    /* ------------------------------------------------------------------ */
+    /*  📅 مجدول التذكيرات                                                 */
+    /* ------------------------------------------------------------------ */
+    /*
+     * بيبدأ أول ما الاتصال يفتح — قبل كده sendMessage هيفشل.
+     * ⚠️ لو الـsocket اتقفل ورجع، الـsock نفسه بيتغير في بعض نسخ
+     * Baileys، فبنمرر دالة بتاخد الـsock الحالي بدل ما نمسكه هنا.
+     */
+    let reminderScheduler = null
+
+    function ensureReminderScheduler(activeSock) {
+        if (reminderScheduler) return reminderScheduler
+        reminderScheduler = startReminderScheduler({
+            store: reminders,
+            logger: console,
+            send: async (targetJid, text) => {
+                await activeSock.sendMessage(targetJid, { text })
+            }
+        })
+        const n = reminders.listExams().length
+        const g = reminders.listGroups().length
+        console.log(`[reminders] ⏰ اشتغل — ${n} موعد · ${g} جروب مفعّل`)
+        return reminderScheduler
+    }
+
     sock.ev.on('connection.update', ({ connection }) => {
         if (connection === 'open') {
             isConnected = true
             log('🎧 Listening for messages...')
+            ensureReminderScheduler(sock)
         } else if (connection === 'close') {
             isConnected = false
+            // ⚠️ مش بنوقف المجدول — بيفضل شغال وبيحاول، وأول ما
+            // الـconnection يرجع الإرسال يشتغل تاني.
         }
     })
 
@@ -532,7 +581,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '3.1.0',
+                version: '3.2.0',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -566,9 +615,9 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v3.1.0
+  🎬 WhatsApp Sound Sticker Bot  v3.2.0
 ${line}
-  Commands : ${PREFIX}hello   ${PREFIX}menu   ${PREFIX}ping   ${PREFIX}make
+  Commands : ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}ping
   Debug    : DEBUG=true npm start   (shows every incoming message)
 ${line}`)
 

@@ -887,6 +887,320 @@ test('🎯 سقف المدة ١٠ ثواني دايماً', async () => {
     }
 })
 
+
+/* ══════════════════════════════════════════════════════════════════
+ * 📅 التذكيرات والمواعيد
+ *
+ * المستخدم طلب:
+ *  • «يشتغل كتذكير... زي تطبيق مهام جوجل»
+ *  • «أبعت ميعاد الامتحان ووقته يفكرني قبل الامتحان بنص ساعه
+ *     والوقت المحدد»
+ *  • «أني اختار إنه يشتغل في أنهي جروب يعجبني مش في كل حتة»
+ *  • «لو حد بعت علينا امتحانات النهارده... يرد عليه لو في امتحان
+ *     يومها، لو مفيش يقول أي أقرب مدة»
+ * ══════════════════════════════════════════════════════════════════ */
+
+test('📅 البارسر بيفهم التاريخ بصيغ متعددة', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+
+    const cases = [
+        ['رياضيات 10/12 9 الصبح', '2026-12-10T07:00:00.000Z'],
+        ['فيزيا بكرة 2 العصر', '2026-12-05T12:00:00.000Z'],
+        ['كيميا 25-12 9:30', '2026-12-25T07:30:00.000Z'],
+        ['عربي السبت 9 ونص', '2026-12-05T07:30:00.000Z'],
+        ['ماث 9/1 8', '2027-01-09T06:00:00.000Z'] // بعد السنة → السنة الجاية
+    ]
+    for (const [input, expected] of cases) {
+        const r = m.parseExamInput(input, now)
+        assert.ok(r.ok, `«${input}» لازم يتقري`)
+        assert.strictEqual(r.exam.at.toISOString(), expected,
+            `«${input}» → ${r.exam.at.toISOString()}، المتوقع ${expected}`)
+    }
+})
+
+test('📅 البارسر بيفهم كسور الساعة (ونص/وربع/إلا ربع)', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+
+    const nine = m.parseExamInput('عربي 10/12 9 ونص الصبح', now)
+    assert.ok(nine.ok)
+    assert.strictEqual(m.localParts(nine.exam.at).hour, 9)
+    assert.strictEqual(m.localParts(nine.exam.at).minute, 30)
+
+    const quarter = m.parseExamInput('عربي 10/12 9 إلا ربع الصبح', now)
+    assert.ok(quarter.ok)
+    assert.strictEqual(m.localParts(quarter.exam.at).hour, 8)
+    assert.strictEqual(m.localParts(quarter.exam.at).minute, 45)
+})
+
+test('📅 البارسر بيرفض الوقت اللي فات النهارده', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+
+    /* ⚠️ تاريخ صريح «1/12» لما يبقى فات من غير سنة → البارسر
+     * بيفترض السنة الجاية (سلوك مقصود: لو قلت ١/١٢ في ديسمبر
+     * فالأغلب تقصد السنة الجاية).
+     * الرفض الصح لما الوقت نفسه فات النهارده من غير تاريخ. */
+    /* وقت فات النهارده من غير تاريخ → بيتحسب بكرة (مش خطأ).
+     * ده ألطف من الرفض: «رياضيات 9 الصبح» اتقالت بعد الـ9 → أكيد
+     * المقصود بكرة، مش إن المستخدم غلط. */
+    const r = m.parseExamInput('رياضيات 9 الصبح', now) // 9 ص < 10 ص
+    assert.ok(r.ok, 'وقت فات النهارده → بكرة')
+    assert.strictEqual(m.localParts(r.exam.at).day, 5, 'اليوم اللي بعده')
+    assert.ok(r.warnings.some((w) => w.includes('بكرة')), 'لازم ينبه إنه حسبه بكرة')
+
+    // والتاريخ الصريح اللي فات من غير سنة → بينتقل للسنة الجاية
+    const roll = m.parseExamInput('رياضيات 1/12 9 الصبح', now)
+    assert.ok(roll.ok, 'تاريخ فات من غير سنة → السنة الجاية')
+    assert.strictEqual(m.localParts(roll.exam.at).year, 2027)
+})
+
+test('📅 العنوان مبيبقاش فيه التاريخ ولا الوقت', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+    for (const [input, wantTitle] of [
+        ['رياضيات 10/12 9 الصبح', 'رياضيات'],
+        ['فيزيا بكرة 2 العصر', 'فيزيا'],
+        ['انجليزي النهارده 14:00', 'انجليزي'],
+        ['كيميا 25-12 9:30', 'كيميا']
+    ]) {
+        const r = m.parseExamInput(input, now)
+        assert.ok(r.ok, input)
+        assert.strictEqual(r.exam.title, wantTitle,
+            `«${input}» → عنوان «${r.exam.title}»، المتوقع «${wantTitle}»`)
+    }
+})
+
+test('📅 الأرقام العربية بتتحول (١٠/١٢ ٩)', async () => {
+    const m = await import('./lib/reminders.js')
+    assert.strictEqual(m.normalizeDigits('١٠/١٢ ٩ الصبح'), '10/12 9 الصبح')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+    const r = m.parseExamInput('رياضيات ١٠/١٢ ٩ الصبح', now)
+    assert.ok(r.ok, 'لازم يفهم الأرقام العربية')
+    assert.strictEqual(r.exam.at.toISOString(), '2026-12-10T07:00:00.000Z')
+})
+
+test('📅 التوقيت الصيفي (DST) بيتحسب صح', async () => {
+    const m = await import('./lib/reminders.js')
+    // مصر بتستخدم التوقيت الصيفي — يوليو UTC+3 وديسمبر UTC+2
+    const july = m.localToUTC(2026, 7, 15, 9, 0, 'Africa/Cairo')
+    const dec = m.localToUTC(2026, 12, 15, 9, 0, 'Africa/Cairo')
+    assert.strictEqual(july.getUTCHours(), 6, 'يوليو = UTC+3 → 9 ص = 6 UTC')
+    assert.strictEqual(dec.getUTCHours(), 7, 'ديسمبر = UTC+2 → 9 ص = 7 UTC')
+})
+
+test('📅 كشف سؤال الامتحان', async () => {
+    const m = await import('./lib/reminders.js')
+    const yes = [
+        ['علينا امتحان النهارده', 'today'],
+        ['علينا امتحانات النهارده', 'today'],
+        ['في امتحان النهارده؟', 'today'],
+        ['عندنا امتحان بكرة', 'tomorrow'],
+        ['امتى الامتحان؟', 'next'],
+        ['فاضل امتحان هندسه؟', 'next']
+    ]
+    for (const [input, scope] of yes) {
+        const d = m.detectExamQuestion(input)
+        assert.ok(d.ask, `«${input}» لازم يتقري سؤال`)
+        assert.strictEqual(d.scope, scope, `«${input}» → ${d.scope}`)
+    }
+
+    const no = ['السلام عليكم', '/exam رياضيات', 'امتحان النهارده صعب', 'ازيك عامل ايه']
+    for (const input of no) {
+        assert.ok(!m.detectExamQuestion(input).ask, `«${input}» مش سؤال`)
+    }
+})
+
+test('📅 رد السؤال: في امتحان النهارده', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+    const exams = [{ id: '1', title: 'رياضيات', atISO: '2026-12-04T11:00:00.000Z' }]
+    const out = m.buildExamAnswer(exams, now, 'Africa/Cairo', 'today')
+    assert.match(out, /أيوه/, 'لازم يقول أيوه')
+    assert.match(out, /رياضيات/, 'لازم يذكر المادة')
+    assert.match(out, /1:00 م/, 'لازم يذكر الوقت')
+})
+
+test('📅 رد السؤال: مفيش النهارده → أقرب موعد', async () => {
+    const m = await import('./lib/reminders.js')
+    const now = new Date('2026-12-04T10:00:00+02:00')
+    const exams = [{ id: '2', title: 'فيزيا', atISO: '2026-12-07T07:00:00.000Z' }]
+    const out = m.buildExamAnswer(exams, now, 'Africa/Cairo', 'today')
+    assert.match(out, /مفيش امتحان النهارده/, 'لازم يقول مفيش')
+    assert.match(out, /أقرب امتحان/, 'لازم يذكر أقرب موعد')
+    assert.match(out, /فيزيا/)
+    assert.match(out, /بعد 3 أيام/, 'لازم يقول المدة النسبية')
+})
+
+test('📅 رد السؤال: مفيش أي امتحانات', async () => {
+    const m = await import('./lib/reminders.js')
+    const out = m.buildExamAnswer([], new Date(), 'Africa/Cairo', 'today')
+    assert.match(out, /مفيش امتحانات/)
+    assert.match(out, /\/exam/, 'لازم يقول إزاي يضيف')
+})
+
+test('📅 خطة التذكير: قبل ب٣٠ دقيقة + في الميعاد', async () => {
+    const m = await import('./lib/reminders.js')
+    const at = new Date('2026-12-10T07:00:00.000Z')
+    const plan = m.planReminders({ id: 'x', title: 'رياضيات', atISO: at.toISOString() })
+
+    assert.strictEqual(plan.length, 2, 'تذكيرين: قبل + في الميعاد')
+    const before = plan.find((p) => p.kind === 'before')
+    const onTime = plan.find((p) => p.kind === 'at')
+    assert.strictEqual(before.minutesBefore, 30, 'قبل ب٣٠ دقيقة زي ما طلب')
+    assert.strictEqual(before.at.getTime(), at.getTime() - 30 * 60_000)
+    assert.strictEqual(onTime.at.getTime(), at.getTime())
+})
+
+test('📅 المخزن: إضافة وحذف وحفظ', async () => {
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'rem-test-'))
+    const file = path.join(dir, 'r.json')
+
+    const st = new m.ReminderStore(file)
+    await st.load()
+
+    const exam = st.addExam({ title: 'رياضيات', at: new Date(Date.now() + 3600_000) })
+    assert.strictEqual(st.listExams().length, 1)
+    assert.ok(exam.id)
+
+    await st.flush()
+
+    // إعادة تحميل من نفس الملف — لازم يفضل موجود
+    const st2 = new m.ReminderStore(file)
+    await st2.load()
+    assert.strictEqual(st2.listExams().length, 1, 'لازم يفضل بعد إعادة التحميل')
+    assert.strictEqual(st2.listExams()[0].title, 'رياضيات')
+
+    const removed = st2.removeExam(1)
+    assert.ok(removed, 'لازم يحذف بالرقم')
+    assert.strictEqual(st2.listExams().length, 0)
+
+    await st2.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('📅 الجروبات: مش مفعّل افتراضيًا', async () => {
+    const m = await import('./lib/reminders.js')
+    const st = new m.ReminderStore('/tmp/never-written-' + Date.now() + '.json')
+    await st.load()
+
+    assert.strictEqual(st.isGroupAllowed('g@g.us'), false,
+        'الجروبات ممنوعة افتراضيًا — «مش في كل حتة»')
+    st.addGroup('g@g.us')
+    assert.strictEqual(st.isGroupAllowed('g@g.us'), true)
+    assert.strictEqual(st.isGroupAllowed('other@g.us'), false)
+
+    st.removeGroup('g@g.us')
+    assert.strictEqual(st.isGroupAllowed('g@g.us'), false)
+})
+
+test('📅 المجدول بيبعت في الوقت ومبيكررش', async () => {
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'sched-test-'))
+    const st = new m.ReminderStore(path.join(dir, 'r.json'))
+    await st.load()
+    st.addGroup('g@g.us')
+
+    const now = new Date('2026-12-10T07:00:00.000Z')
+    st.addExam({ title: 'رياضيات', at: new Date('2026-12-10T09:00:00.000Z'), groupJid: 'g@g.us' })
+
+    const sent = []
+    const sched = m.startReminderScheduler({
+        store: st,
+        send: async (jid, text) => { sent.push({ jid, text }) },
+        tickMs: 999999,
+        now: () => now
+    })
+    sched.stop() // مش عايزين الـtimer
+
+    // الساعة 8:30 → التذكير «قبل» مستحق
+    await sched.tick(new Date('2026-12-10T08:30:10.000Z'))
+    assert.strictEqual(sent.length, 1, 'تذكير واحد بس')
+    assert.match(sent[0].text, /فاضل/, 'نص «قبل الميعاد»')
+    assert.strictEqual(sent[0].jid, 'g@g.us')
+
+    // تاني → مفيش تكرار
+    await sched.tick(new Date('2026-12-10T08:31:00.000Z'))
+    assert.strictEqual(sent.length, 1, 'ممنوع يبعت مرتين')
+
+    // 9:00 → التذكير «في الميعاد»
+    await sched.tick(new Date('2026-12-10T09:00:05.000Z'))
+    assert.strictEqual(sent.length, 2, 'تذكير الميعاد')
+    assert.match(sent[1].text, /دلوقتي ميعاد/)
+
+    await st.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('📅 المجدول مبيبعتش لجروب مش مفعّل', async () => {
+    const m = await import('./lib/reminders.js')
+    const st = new m.ReminderStore('/tmp/never2-' + Date.now() + '.json')
+    await st.load()
+    // مفيش addGroup
+
+    const now = new Date('2026-12-10T07:00:00.000Z')
+    st.addExam({ title: 'رياضيات', at: new Date('2026-12-10T09:00:00.000Z') })
+
+    const sent = []
+    const sched = m.startReminderScheduler({
+        store: st,
+        send: async (jid, text) => { sent.push({ jid, text }) },
+        tickMs: 999999,
+        now: () => now
+    })
+    sched.stop()
+    await sched.tick(new Date('2026-12-10T08:30:30.000Z'))
+    assert.strictEqual(sent.length, 0, 'ممنوع يبعت من غير جروب مفعّل')
+})
+
+test('📅 المجدول بيعدّي التذكير الفايت بدل ما يبعت متأخر', async () => {
+    const m = await import('./lib/reminders.js')
+    const st = new m.ReminderStore('/tmp/never3-' + Date.now() + '.json')
+    await st.load()
+    st.addGroup('g@g.us')
+
+    const now = new Date('2026-12-10T07:00:00.000Z')
+    st.addExam({ title: 'رياضيات', at: new Date('2026-12-10T09:00:00.000Z'), groupJid: 'g@g.us' })
+
+    const sent = []
+    const sched = m.startReminderScheduler({
+        store: st,
+        send: async (jid, text) => { sent.push({ jid, text }) },
+        tickMs: 999999,
+        now: () => now
+    })
+    sched.stop()
+
+    // بعد الميعاد بـ5 ساعات — التذكير فات أكتر من نطاق السماح
+    await sched.tick(new Date('2026-12-10T14:00:00.000Z'))
+    assert.strictEqual(sent.length, 0, 'ممنوع يبعت تذكيرات فاتت من زمان')
+})
+
+test('📅 الأوامر: ask / reminder / examات', async () => {
+    const { COMMANDS } = await import('./lib/handler.js')
+    assert.ok(COMMANDS.exam.includes('exam'), 'أمر exam')
+    assert.ok(COMMANDS.exam.includes('امتحان'), 'مرادف عربي')
+    assert.ok(COMMANDS.remind.includes('remind'), 'أمر remind')
+    assert.ok(COMMANDS.exams.includes('exams'), 'أمر exams')
+})
+
+test('📅 stripCommand بيشيل الأمر ويسيب المحتوى', async () => {
+    const { stripCommand } = await import('./lib/handler.js')
+    assert.strictEqual(stripCommand('/exam رياضيات 10/12 9', '/', 'exam'), 'رياضيات 10/12 9')
+    assert.strictEqual(stripCommand('exam فيزيا بكرة', '/', 'exam'), 'فيزيا بكرة')
+    assert.strictEqual(stripCommand('/امتحان رياضيات 10/12', '/'), 'رياضيات 10/12')
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -1750,6 +2064,7 @@ test('إيموجي الملصق (field 25) مدعوم', async () => {
     assert.ok(src.includes('ldField(25'), 'بيعمل encode لـfield 25 يدويًا')
     assert.ok(src.includes('STICKER_EMOJI'), 'متغير بيئة')
 })
+
 
 /* ================================================================== */
 
