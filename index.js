@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v3.2.0
+ *  WhatsApp Sound Sticker Bot  v3.3.0
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -116,6 +116,42 @@ try {
 } catch { seenUsers = new Set() }
 function persistSeen() {
     try { fs.writeFileSync(SEEN_FILE, JSON.stringify([...seenUsers])) } catch { }
+}
+
+/* ------------------------------------------------------------------ */
+/*  📋 جروبات واتساب (للتفعيل بالاسم)                                  */
+/* ------------------------------------------------------------------ */
+/*
+ * المستخدم: «أبعت اسم الجروب اللي عاوز التذكير يشتغل فيه».
+ *
+ * واتساب مش بيديك أسماء الجروبات غير لما تسأل. البوت بيجيبهم مرة
+ * وبيحدّثهم كل ١٠ دقايق (مش كل رسالة — عشان ميبطأش).
+ */
+let groupCache = []
+let groupCacheAt = 0
+const GROUP_CACHE_TTL_MS = 10 * 60_000
+
+async function refreshGroupCache(sock, force = false) {
+    if (!sock) return groupCache
+    const age = Date.now() - groupCacheAt
+    if (!force && groupCache.length && age < GROUP_CACHE_TTL_MS) return groupCache
+
+    try {
+        const map = await sock.groupFetchAllParticipating()
+        const list = []
+        for (const [id, meta] of Object.entries(map || {})) {
+            if (!meta) continue
+            const name = meta.subject || meta.name
+            if (id && name) list.push({ id, name })
+        }
+        groupCache = list
+        groupCacheAt = Date.now()
+        console.log(`[groups] 📋 ${list.length} جروب`)
+        return groupCache
+    } catch (err) {
+        console.warn(`[groups] ⚠️ مش قادر أجيب الجروبات: ${err?.message || err}`)
+        return groupCache
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -407,6 +443,7 @@ ${line}
                     seenUsers,
                     persistSeen,
                     reminders,
+                    getGroups: () => refreshGroupCache(sock),
                     log: DEBUG ? log : () => { }
                 })
 
@@ -452,6 +489,8 @@ ${line}
             isConnected = true
             log('🎧 Listening for messages...')
             ensureReminderScheduler(sock)
+            // نجيب أسماء الجروبات في الخلفية (مش بنستنى)
+            refreshGroupCache(sock, true).catch(() => { })
         } else if (connection === 'close') {
             isConnected = false
             // ⚠️ مش بنوقف المجدول — بيفضل شغال وبيحاول، وأول ما
@@ -581,7 +620,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '3.2.0',
+                version: '3.3.0',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -615,9 +654,9 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v3.2.0
+  🎬 WhatsApp Sound Sticker Bot  v3.3.0
 ${line}
-  Commands : ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}ping
+  Commands : ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}groups  ${PREFIX}ping
   Debug    : DEBUG=true npm start   (shows every incoming message)
 ${line}`)
 

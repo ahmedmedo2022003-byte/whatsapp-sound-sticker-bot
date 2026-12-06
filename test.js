@@ -1201,6 +1201,297 @@ test('📅 stripCommand بيشيل الأمر ويسيب المحتوى', async 
     assert.strictEqual(stripCommand('/امتحان رياضيات 10/12', '/'), 'رياضيات 10/12')
 })
 
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🎯 التفعيل بالاسم من الشات مع نفسك
+ *
+ * المستخدم: «أنا عاوز الميزة أعملها مع نفسي، مثلاً أبعت اسم الجروب
+ *            اللي عاوز التذكير يشتغل فيه».
+ * ══════════════════════════════════════════════════════════════════ */
+
+test('🎯 البحث بالاسم: تطابق تام > بادئة > كلمة > جزء', async () => {
+    const m = await import('./lib/reminders.js')
+
+    // تطابق تام
+    assert.strictEqual(m.scoreGroupMatch('رياضيات تانية ثانوي', 'رياضيات تانية ثانوي'), 100)
+    // بادئة
+    assert.strictEqual(m.scoreGroupMatch('رياضيات', 'رياضيات تانية ثانوي'), 80)
+    // كلمة كاملة في النص
+    assert.strictEqual(m.scoreGroupMatch('تانية', 'رياضيات تانية ثانوي'), 60)
+    // جزء من كلمة
+    assert.ok(m.scoreGroupMatch('كيم', 'كيميا عملي') >= 40)
+    // مفيش تطابق
+    assert.strictEqual(m.scoreGroupMatch('فيزيا', 'كيميا عملي'), 0)
+})
+
+test('🎯 البحث بالاسم بيتجاهل التشكيل والهمزات', async () => {
+    const m = await import('./lib/reminders.js')
+    // «إنجليزي» و«انجليزي» لازم يتطابقوا
+    assert.ok(m.scoreGroupMatch('انجليزي', 'إنجليزي مستوى رفيع') > 0,
+        'الهمزة لازم تتوحّد')
+    // «كيمياء» و«كيميا»
+    assert.ok(m.scoreGroupMatch('كيميا', 'كيمياء') > 0)
+})
+
+test('🎯 findGroupsByName بيرجّع مرتب بالنتيجة', async () => {
+    const m = await import('./lib/reminders.js')
+    const cached = [
+        { id: '1@g.us', name: 'رياضيات 1' },
+        { id: '2@g.us', name: 'رياضيات تانية ثانوي' },
+        { id: '3@g.us', name: 'فيزيا' }
+    ]
+    const { matches } = m.findGroupsByName('رياضيات', { cached })
+    assert.strictEqual(matches.length, 2, 'جروبين فيهم «رياضيات»')
+    assert.ok(matches[0].score >= matches[1].score, 'مرتب بالنتيجة')
+})
+
+test('🎯 findGroupsByName بيستخدم الأسماء المحفوظة كمان', async () => {
+    const m = await import('./lib/reminders.js')
+    const { matches } = m.findGroupsByName('رياضيات', {
+        knownJids: ['x@g.us'],
+        names: { 'x@g.us': 'رياضيات محفوظة' },
+        cached: []
+    })
+    assert.strictEqual(matches.length, 1, 'لازم يلاقي من المحفوظ')
+    assert.strictEqual(matches[0].source, 'saved')
+})
+
+test('🎯 تفعيل جروب بالاسم من الشات مع نفسك', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'byname-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+
+    const GROUPS = [{ id: '120363001@g.us', name: 'رياضيات تانية ثانوي' }]
+    const sent = []
+    const sock = { sendMessage: async (jid, p) => { sent.push(p); return { key: { id: 'X' } } } }
+    const SELF = '201279113055@s.whatsapp.net'
+    const msg = (t) => ({
+        key: { remoteJid: SELF, fromMe: false, participant: SELF, id: 'M' },
+        message: { conversation: t }
+    })
+
+    const res = await handleMessage({
+        sock, msg: msg('/remind رياضيات'), prefix: '/',
+        reminders: store, getGroups: async () => GROUPS, botJid: SELF
+    })
+
+    assert.strictEqual(res.reason, 'on-by-name')
+    assert.strictEqual(store.listGroups().length, 1, 'الجروب اتفعّل')
+    assert.strictEqual(store.listGroups()[0], '120363001@g.us')
+    assert.strictEqual(store.getGroupName('120363001@g.us'), 'رياضيات تانية ثانوي',
+        'الاسم اتحفظ')
+    assert.match(sent.map((x) => x.text).join(''), /اتفعّل/)
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 اسم غلط → رسالة واضحة مش تفعيل عشوائي', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'bad-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+
+    const sent = []
+    const sock = { sendMessage: async (jid, p) => { sent.push(p); return {} } }
+    const SELF = '201279113055@s.whatsapp.net'
+
+    const res = await handleMessage({
+        sock,
+        msg: { key: { remoteJid: SELF, fromMe: false, id: 'M' }, message: { conversation: '/remind مش موجود' } },
+        prefix: '/', reminders: store,
+        getGroups: async () => [{ id: '1@g.us', name: 'رياضيات' }],
+        botJid: SELF
+    })
+
+    assert.strictEqual(res.reason, 'not-found')
+    assert.strictEqual(store.listGroups().length, 0, 'ممنوع يفعّل حاجة')
+    assert.match(sent.map((x) => x.text).join(''), /مش لاقي/)
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 اسم ملتبس → البوت بيسأل مش بيخمّن', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'amb-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+
+    const sent = []
+    const sock = { sendMessage: async (jid, p) => { sent.push(p); return {} } }
+    const SELF = '201279113055@s.whatsapp.net'
+
+    const res = await handleMessage({
+        sock,
+        msg: { key: { remoteJid: SELF, fromMe: false, id: 'M' }, message: { conversation: '/remind رياضيات' } },
+        prefix: '/', reminders: store,
+        getGroups: async () => [
+            { id: '1@g.us', name: 'رياضيات 1' },
+            { id: '2@g.us', name: 'رياضيات 2' }
+        ],
+        botJid: SELF
+    })
+
+    assert.strictEqual(res.reason, 'ambiguous')
+    assert.strictEqual(store.listGroups().length, 0, 'ممنوع يفعّل الكل')
+    assert.match(sent.map((x) => x.text).join(''), /جروب بالاسم ده/)
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 الإيقاف بالاسم', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'stop-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+
+    const GROUPS = [{ id: '120363001@g.us', name: 'رياضيات تانية ثانوي' }]
+    store.addGroup('120363001@g.us', null, 'رياضيات تانية ثانوي')
+
+    const sock = { sendMessage: async () => ({}) }
+    const SELF = '201279113055@s.whatsapp.net'
+
+    const res = await handleMessage({
+        sock,
+        msg: { key: { remoteJid: SELF, fromMe: false, id: 'M' }, message: { conversation: '/remind stop رياضيات' } },
+        prefix: '/', reminders: store, getGroups: async () => GROUPS, botJid: SELF
+    })
+
+    assert.strictEqual(res.reason, 'off-by-name')
+    assert.strictEqual(store.listGroups().length, 0, 'اتوقف')
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 /exam في جروب <اسم> بيربط الامتحان بالجروب', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'exgrp-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+
+    // تاريخ مستقبلي بالتوقيت المحلي
+    const p = m.localParts(new Date())
+    const base = m.localToUTC(p.year, p.month, p.day, 0, 0)
+    const d = new Date(base.getTime() + 5 * 86400000)
+    const q = m.localParts(d)
+    const DATE = `${q.day}/${q.month}`
+
+    const sock = { sendMessage: async () => ({}) }
+    const SELF = '201279113055@s.whatsapp.net'
+
+    const res = await handleMessage({
+        sock,
+        msg: {
+            key: { remoteJid: SELF, fromMe: false, id: 'M' },
+            message: { conversation: `/exam رياضيات ${DATE} 9 الصبح في جروب فيزيا` }
+        },
+        prefix: '/', reminders: store,
+        getGroups: async () => [{ id: '120363002@g.us', name: 'فيزيا 3/1' }],
+        botJid: SELF
+    })
+
+    assert.strictEqual(res.reason, 'added')
+    const exams = store.listExams()
+    assert.strictEqual(exams.length, 1)
+    assert.strictEqual(exams[0].groupJid, '120363002@g.us', 'مربوط بالجروب الصح')
+    assert.strictEqual(exams[0].groupName, 'فيزيا 3/1', 'اسم الجروب اتحفظ')
+    assert.strictEqual(exams[0].title, 'رياضيات', 'العنوان نضيف')
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 /groups بيعرض الجروبات وحالتها', async () => {
+    const { handleMessage } = await import('./lib/handler.js')
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'grps-'))
+    const store = new m.ReminderStore(path.join(dir, 'r.json'))
+    await store.load()
+    store.addGroup('1@g.us', null, 'رياضيات')
+
+    const sent = []
+    const sock = { sendMessage: async (jid, p) => { sent.push(p); return {} } }
+    const SELF = '201279113055@s.whatsapp.net'
+
+    const res = await handleMessage({
+        sock,
+        msg: { key: { remoteJid: SELF, fromMe: false, id: 'M' }, message: { conversation: '/groups' } },
+        prefix: '/', reminders: store,
+        getGroups: async () => [
+            { id: '1@g.us', name: 'رياضيات' },
+            { id: '2@g.us', name: 'فيزيا' }
+        ],
+        botJid: SELF
+    })
+
+    assert.strictEqual(res.count, 2)
+    const out = sent.map((x) => x.text).join('')
+    assert.match(out, /رياضيات/)
+    assert.match(out, /فيزيا/)
+    assert.match(out, /🔔/, 'المفعّل عليه علامة')
+    assert.match(out, /🔕/, 'المقفول عليه علامة')
+
+    await store.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
+test('🎯 أسماء الجروبات بتفضل بعد إعادة التحميل', async () => {
+    const m = await import('./lib/reminders.js')
+    const fsMod = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+
+    const dir = await fsMod.mkdtemp(path.join(os.tmpdir(), 'persist-'))
+    const file = path.join(dir, 'r.json')
+
+    const st = new m.ReminderStore(file)
+    await st.load()
+    st.addGroup('1@g.us', null, 'رياضيات تانية')
+    await st.flush()
+
+    const st2 = new m.ReminderStore(file)
+    await st2.load()
+    assert.strictEqual(st2.getGroupName('1@g.us'), 'رياضيات تانية',
+        'الاسم لازم يفضل بعد الريستارت')
+    assert.strictEqual(st2.isGroupAllowed('1@g.us'), true)
+
+    await st2.flush()
+    await fsMod.rm(dir, { recursive: true, force: true })
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -2064,6 +2355,7 @@ test('إيموجي الملصق (field 25) مدعوم', async () => {
     assert.ok(src.includes('ldField(25'), 'بيعمل encode لـfield 25 يدويًا')
     assert.ok(src.includes('STICKER_EMOJI'), 'متغير بيئة')
 })
+
 
 
 /* ================================================================== */
