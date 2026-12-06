@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v3.3.1
+ *  WhatsApp Sound Sticker Bot  v3.3.2
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -11,7 +11,7 @@
  *    node index.js 201012345678         -> pairing code directly
  *    PHONE_NUMBER=201012345678 npm start
  *
- *  Commands:  /hello   /menu   /ping   /make
+ *  Commands:  /hello /menu /make /exam /exams /remind /groups /ping
  *  Test:      npm test                 -> offline handler tests
  * ================================================================
  */
@@ -325,7 +325,7 @@ ${line}
 ${line}
   Number : ${me}
   Prefix : ${PREFIX}
-  Commands: ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}ping  ${PREFIX}ahmed
+  Commands: ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}groups  ${PREFIX}ping
 
   💡 To test: send  ${PREFIX}ping  in WhatsApp.
      In your OWN chat ("Message yourself") it works too.
@@ -620,7 +620,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '3.3.1',
+                version: '3.3.2',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -654,7 +654,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v3.3.1
+  🎬 WhatsApp Sound Sticker Bot  v3.3.2
 ${line}
   Commands : ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}groups  ${PREFIX}ping
   Debug    : DEBUG=true npm start   (shows every incoming message)
