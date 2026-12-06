@@ -104,8 +104,10 @@ if ./bin/ffmpeg -version > /dev/null 2>&1; then
     echo "[ffmpeg] ✅ اتسطّب: $(./bin/ffmpeg -version | head -1 | cut -d' ' -f3)"
     echo "[ffmpeg]    المسار: $(pwd)/bin/ffmpeg"
     echo ""
-    echo "  ⚠️  لازم البوت يعرف المسار ده. حط في Environment:"
-    echo "      FFMPEG_PATH=$(pwd)/bin/ffmpeg"
+    # ✅ البوت بيلاقي ./bin/ffmpeg لوحده — مش محتاج أي إعداد.
+    # (كانت الرسالة هنا بتقول «حط FFMPEG_PATH» وده كان بيضلّل المستخدم
+    #  ويخليه يعدّل متغيرات من غير داعي.)
+    echo "[ffmpeg]    ✅ البوت بيلاقيه تلقائيًا — مش محتاج أي إعداد."
     exit 0
 else
     echo "[ffmpeg] ❌ الملف مش بيشتغل على النظام ده"

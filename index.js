@@ -1,6 +1,6 @@
 /**
  * ================================================================
- *  WhatsApp Sound Sticker Bot  v3.3.0
+ *  WhatsApp Sound Sticker Bot  v3.3.1
  * ================================================================
  *  Terminal UI is ENGLISH on purpose — Termux has no RTL support,
  *  so Arabic looks broken in the console. All WhatsApp messages
@@ -620,7 +620,7 @@ function startHealthServer() {
             const body = JSON.stringify({
                 ok: isConnected,
                 bot: 'whatsapp-sound-sticker-bot',
-                version: '3.3.0',
+                version: '3.3.1',
                 uptime: Math.floor(process.uptime()),
                 connected: isConnected,
                 pid: process.pid,
@@ -654,7 +654,7 @@ function startHealthServer() {
 
 console.log(`
 ${line}
-  🎬 WhatsApp Sound Sticker Bot  v3.3.0
+  🎬 WhatsApp Sound Sticker Bot  v3.3.1
 ${line}
   Commands : ${PREFIX}hello  ${PREFIX}menu  ${PREFIX}make  ${PREFIX}exam  ${PREFIX}exams  ${PREFIX}remind  ${PREFIX}groups  ${PREFIX}ping
   Debug    : DEBUG=true npm start   (shows every incoming message)

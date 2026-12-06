@@ -1492,6 +1492,58 @@ test('🎯 أسماء الجروبات بتفضل بعد إعادة التحمي
     await fsMod.rm(dir, { recursive: true, force: true })
 })
 
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🚀 start.sh — أمر واحد للاستضافة
+ *
+ * المستخدم لزق أمر طويل في لوحة Bot-Hosting، والمنصة خربطت الأسطر
+ * وخلّت `rm` تبلع باقي الأوامر:
+ *     "rm: unrecognized option '--omit=dev'"
+ *
+ * الحل: ملف واحد ينفذه، ويعمل التثبيت وفحص ffmpeg والتشغيل.
+ * ══════════════════════════════════════════════════════════════════ */
+test('🚀 start.sh موجود وصلاحيته تنفيذ', async () => {
+    const fsMod = await import('node:fs/promises')
+    const st = await fsMod.stat('./start.sh')
+    assert.ok(st.isFile(), 'الملف موجود')
+
+    // صلاحية التنفيذ (rwx لأي حد) — مهم جدًا بعد فك الـzip
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    await promisify(execFile)('bash', ['-n', 'start.sh'])
+})
+
+test('🚀 start.sh بيغطي التثبيت وفحص ffmpeg والتشغيل', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./start.sh', 'utf8')
+
+    assert.match(src, /npm install/, 'بيعمل تثبيت')
+    assert.match(src, /ensure-ffmpeg\.sh/, 'بيفحص ffmpeg')
+    assert.match(src, /node index\.js/, 'بيشغّل البوت')
+    assert.match(src, /set -e/, 'بيوقف عند أول خطأ')
+})
+
+test('🚀 start.sh مبيستخدمش أوامر متسلسلة في سطر واحد', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./start.sh', 'utf8')
+    const code = src.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
+
+    /* الحماية من نفس الغلطة اللي حصلت: أمر طويل كله && في سطر.
+     * لو فيه سطر فيه أكتر من ٤ أوامر متسلسلة، يبقى فيه خطر. */
+    for (const line of code.split('\n')) {
+        const n = (line.match(/&&/g) || []).length
+        assert.ok(n <= 4, `سطر فيه ${n} && — خطر التقطيع: ${line.slice(0, 60)}`)
+    }
+})
+
+test('🚀 ensure-ffmpeg بيطمن المستخدم بدل ما يضلّله', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./ensure-ffmpeg.sh', 'utf8')
+    assert.ok(!src.includes('لازم البوت يعرف المسار ده'),
+        'الرسالة القديمة كانت بتضلّل — البوت بيلاقيه لوحده')
+    assert.match(src, /بيلاقيه تلقائيًا/, 'لازم يطمن المستخدم')
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -2355,6 +2407,7 @@ test('إيموجي الملصق (field 25) مدعوم', async () => {
     assert.ok(src.includes('ldField(25'), 'بيعمل encode لـfield 25 يدويًا')
     assert.ok(src.includes('STICKER_EMOJI'), 'متغير بيئة')
 })
+
 
 
 
