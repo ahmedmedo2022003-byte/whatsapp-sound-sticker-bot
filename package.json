@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-sound-sticker-bot",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "description": "WhatsApp bot (Baileys): sound stickers + exam reminders with 30-min alerts and auto answers",
   "type": "module",
   "main": "index.js",

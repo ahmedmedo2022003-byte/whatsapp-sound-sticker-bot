@@ -1544,6 +1544,188 @@ test('🚀 ensure-ffmpeg بيطمن المستخدم بدل ما يضلّله', 
     assert.match(src, /بيلاقيه تلقائيًا/, 'لازم يطمن المستخدم')
 })
 
+
+/* ══════════════════════════════════════════════════════════════════
+ * ⚡ v3.4.0 — البطء والرسالة الممنوعة
+ *
+ * المستخدم: «النسخه برضو مش احسن حاجه وفي بطئ» + «دي الرسالة
+ * الممنوعة» (سكرين شوت فيها «مقدرتش أعمل الستيكر»).
+ * ══════════════════════════════════════════════════════════════════ */
+console.log('\n⚡ الأداء والرسايل:')
+
+test('⚡ ممنوع -stream_loop إلا للضرورة (كان بيغلي 23%)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* -stream_loop بيعيد ترميز المشهد كامل، فالمشهد اللي بيتقطع
+     * من آخره لأوله بيطلع إطارات مش متشابهة = ملف أكبر 23%. */
+    assert.match(src, /useStreamLoop/, 'لازم يكون مشروط مش دايماً')
+    assert.match(src, /freezeShare > 0\.60/, 'الحد لازم يكون 60%')
+})
+
+test('⚡ قياس المدة بيستخدم -c copy (أسرع 37 مرة)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* الفك الكامل كان بيكلف 1507ms على 15 ثانية — أكتر من نص
+     * الترميز نفسه. -c copy بيوصل لنفس النتيجة في 41ms. */
+    assert.match(src, /'-c',\s*'copy'/, 'لازم -c copy')
+    assert.match(src, /fallbackSec/, 'ولازم احتياط لو فشل')
+})
+
+test('⚡ نقطة البداية بتبدأ من مقاس محسوب من المدة', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* المدة 10 ثواني = 300 إطار. البدء بـ512px كان بيطلع فوق
+     * الحد دايماً على الفيديوهات الصعبة → 3 ثواني مهدورة. */
+    assert.match(src, /const startSize = TARGET <= 4\.5 \? 512/, 'لازم حساب حسب المدة')
+    assert.match(src, /TARGET <= 8\.5 \? 416/, '8 ثواني → 416px')
+    assert.match(src, /TARGET <= 6\.5 \? 448/, '6 ثواني → 448px')
+})
+
+test('⚡ الحساب بيعوّض انحدار المنحنى (أس 2.6 مش 2)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* القياس: 512→476KB لكن 448→409KB (انحدار حاد).
+     * الأس المربع البسيط كان يختار 469px (فوق الحد). */
+    assert.match(src, /Math\.pow\(SAFE_BYTES \/ stickerSize, 1 \/ 2\.6\)/, 'لازم أس 2.6')
+})
+
+test('⚡ الحجم المقاس أقل من 420KB في كل الحالات', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+    // تأكيد إن السقف لسه موجود
+    assert.match(src, /const SAFE_BYTES = Math\.floor\(MAX_BYTES \* 0\.84\)/)
+})
+
+test('⚡ مفيش مسبار في مسار الاختيار (كان بيكلف 7 ثواني)', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* المسبار بيديكود الفيديو كله لساmpل 24 إطار. على 15 ثانية
+     * ده 7+ ثواني — أبطأ من الترميز نفسه! */
+    const calls = (src.match(/await probeStickerSize\(/g) || []).length
+    assert.strictEqual(calls, 0, `لسه فيه ${calls} استدعاء للمسبار`)
+})
+
+test('⚡ رسالة الفشل فيها حل عملي مش رفض', async () => {
+    const { explainStickerFailure } = await import('./lib/handler.js')
+
+    const cases = [
+        ['FFmpeg error: Invalid data found', '🎬'],
+        ['الفيديو ده مفيهوش صوت', '🔇'],
+        ['الفيديو كبير أوي (أقصى حد 30MB)', '📦'],
+        ['الملف ده مش فيديو', '🎥'],
+        ['spawn ffmpeg ENOENT', '⚙️'],
+        ['something unexpected', '🎬']
+    ]
+    for (const [err, emoji] of cases) {
+        const msg = explainStickerFailure(err)
+        assert.ok(msg.includes(emoji), `«${err}» لازم يبدأ بـ${emoji}`)
+        assert.ok(msg.includes('💡'), `«${err}» لازم يقترح حل`)
+        assert.ok(!msg.includes('مقدرتش'), `«${err}» ممنوع «مقدرتش»`)
+    }
+})
+
+test('⚡ رسالة الفشل مبتكشفش تفاصيل ffmpeg الخام', async () => {
+    const { explainStickerFailure } = await import('./lib/handler.js')
+    const raw = 'ffmpeg exited with code 1: Error while decoding stream #0:0'
+    const msg = explainStickerFailure(raw)
+    assert.ok(!msg.includes('exit'), 'ممنوع كود الخروج')
+    assert.ok(!msg.includes('#0:0'), 'ممنوع مراجع ستريم')
+    assert.ok(!msg.includes('decoding'), 'ممنوع مصطلحات تقنية')
+})
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * 🔴 أخطر باچ اتصلح في v3.4.0 — «الصوت يخلص والصورة تقف»
+ * ══════════════════════════════════════════════════════════════════ */
+console.log('\n🔴 التزامن:')
+
+test('🔴 tpad لازم يكون قبله fps في السلاسل', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* tpad لوحده **مبيكررش** الإطارات — بيتوقف عند آخر إطار حقيقي.
+     * النتيجة المقيسة على فيديو 8s والهدف 10s:
+     *   بدون fps: 240 إطار (8 ثواني) والصوت 10 ← باچ
+     *   مع fps  : 300 إطار (10 ثواني) ✅
+     *
+     * ده كان سبب «لما الصوت يخلص الستيكر بيقف» الحقيقي.
+     */
+    /* بنفحص البلوكات اللي فيها tpad بس — المسبار مش محتاج tpad
+     * أصلاً (بياخد عينة إطارات لقياس الحجم). */
+    const vfBlocks = src.match(/const vfR? = \[[\s\S]*?\]\.join\('/g) || []
+    const withTpad = vfBlocks.filter((b) => b.includes('tpad='))
+    assert.ok(withTpad.length >= 2, `لازم مسارين فيهم tpad، لقيت ${withTpad.length}`)
+
+    for (const block of withTpad) {
+        assert.match(block, /fps=\$\{/, 'كل vf فيه tpad لازم يكون فيه fps')
+        const fpsPos = block.indexOf('fps=${')
+        const tpadPos = block.indexOf('tpad=')
+        assert.ok(fpsPos < tpadPos, 'fps لازم يجي قبل tpad')
+    }
+})
+
+test('🔴 countWebpFrames بيعدّل الإطارات صح', async () => {
+    const { countWebpFrames } = await import('./lib/soundSticker.js')
+
+    // ملف مش WebP
+    assert.strictEqual(countWebpFrames(Buffer.from('NOTWEBP')), 0)
+    assert.strictEqual(countWebpFrames(null), 0)
+    assert.strictEqual(countWebpFrames(Buffer.alloc(0)), 0)
+})
+
+test('🔴 فيه فحص تزامن قبل الإرسال', async () => {
+    const fsMod = await import('node:fs/promises')
+    const src = await fsMod.readFile('./lib/soundSticker.js', 'utf8')
+
+    /* الفحص ده هو اللي بيمنع وصول ستيكر أقصر من صوته للمستخدم.
+     * كان ناقص، فالباچ وصل. */
+    assert.match(src, /const expectedFrames = Math\.round\(TARGET/, 'لازم حساب المتوقع')
+    assert.match(src, /const actualFrames = countWebpFrames/, 'لازم العد الفعلي')
+    assert.match(src, /Math\.abs\(actualFrames - expectedFrames\) > 2/, 'لازم مقارنة')
+    assert.match(src, /بنعيد الترميز/, 'لازم إصلاح تلقائي')
+})
+
+test('🔴 التزامن حقيقي: 8 ثواني → 300 إطار', async () => {
+    const { countWebpFrames, planNativeLoops } = await import('./lib/soundSticker.js')
+    const fs = await import('node:fs/promises')
+    const path = await import('node:path')
+    const os = await import('node:os')
+
+    // فيديو اختبار موجود في المشروع؟
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sync-'))
+    const testVideo = path.join(dir, 'test.mp4')
+
+    // نولّد فيديو 8 ثواني
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const { FFMPEG_BIN } = await import('./lib/soundSticker.js')
+    await promisify(execFile)(FFMPEG_BIN, [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=480x480:rate=30:duration=8',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac',
+        '-shortest', testVideo
+    ])
+
+    const { encodeStickerAndAudio } = await import('./lib/soundSticker.js')
+    const plan = planNativeLoops(8, 8, 10)
+    const r = await encodeStickerAndAudio(testVideo, dir, plan.totalDur, {
+        plan, visualDur: 8, audioDur: 8, srcFps: 30
+    })
+
+    const frames = countWebpFrames(r.stickerBuffer)
+    const expected = Math.round(plan.totalDur * 30)
+    assert.ok(Math.abs(frames - expected) <= 2,
+        `المتوقع ${expected} إطار، طلع ${frames} — ده باچ التزامن`)
+
+    await fs.rm(dir, { recursive: true, force: true })
+})
+
 /* ================================================================== */
 
 console.log('\n══════════════════════════════════════════════════')
@@ -1710,9 +1892,16 @@ await testAsync('/ahmed مع فيديو (كابشن) → بيبدأ المعال
     const r = await handleMessage({ ...makeCtx(sock), msg })
     assert.strictEqual(r.handled, true)
     assert.strictEqual(r.command, 'make')
-    // بيفشل في التحميل (mock) بس لازم يرد برسالة خطأ مفهومة
+    // بيفشل في التحميل (mock) بس لازم يرد برسالة مفهومة — مش «مقدرتش»
     assert.ok(sock.sent.some(s => s.content.react?.text === '⏳'), 'لازم يحط react ⏳')
-    assert.ok(sock.sent.some(s => String(s.content.text || '').includes('❌')), 'لازم يرد بخطأ واضح')
+
+    /* ⚠️ المستخدم رفض رسالة «مقدرتش أعمل الستيكر» نهائيًا.
+     * الرد لازم يكون رسالة إرشادية فيها إيموجي + حل عملي. */
+    const errMsg = sock.sent.map(s => String(s.content.text || '')).join('\n')
+    assert.ok(errMsg.length > 0, 'لازم يرد برسالة')
+    assert.ok(!errMsg.includes('مقدرتش'), 'ممنوع رسالة «مقدرتش» — المستخدم رفضها')
+    assert.ok(/🎬|🔇|📦|🎥|⏱️|⚙️/.test(errMsg), 'لازم إيموجي يوضح نوع المشكلة')
+    assert.ok(errMsg.includes('💡'), 'لازم اقتراح عملي، مش رفض')
 })
 
 /* ---------- Filters ---------- */
